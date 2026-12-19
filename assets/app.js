@@ -277,7 +277,7 @@
       <h3 class="center">Sei ${esc(u.name)}?</h3><p class="sub center">@${esc(u.username)}${u.has_key ? ' · 🔑 ha la chiave' : ''}</p>
       <div class="err"></div>
       ${u.has_key ? `<div class="field"><label for="cPin">PIN della chiave</label>
-        <input class="input" id="cPin" type="password" inputmode="numeric" autocomplete="off" placeholder="Serve per entrare negli account con la chiave"></div>` : ''}
+        <input class="input" id="cPin" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Serve per entrare negli account con la chiave"></div>` : ''}
       <button class="btn" id="cYes">Sì, sono io</button><button class="btn ghost" id="cNo">No, torna alla lista</button>`, (root) => {
       const err = errBox(root); const pin = root.querySelector('#cPin');
       const go = async () => {
@@ -312,7 +312,7 @@
         <button type="button" class="opt" data-key="1"><span class="ic">🔑</span><div><b>Ho la chiave</b><span>Serve il PIN di chi ha le chiavi</span></div></button>
       </div></div>
       <div id="rKey" hidden>
-        <div class="field"><label for="rPin">PIN di chi ha le chiavi</label><input class="input" id="rPin" type="password" inputmode="numeric" autocomplete="off"></div>
+        <div class="field"><label for="rPin">PIN di chi ha le chiavi</label><input class="input" id="rPin" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
         <div class="field"><label for="rPhone">Numero WhatsApp</label><input class="input" id="rPhone" type="tel" inputmode="tel" placeholder="Es. 333 123 4567">
           <p class="hint" style="margin:6px 0 0">Chi prenota senza chiave potrà scriverti con un tocco.</p></div>
       </div>
@@ -391,7 +391,7 @@
         <button type="button" class="opt" data-key="0"><span class="ic">🙋</span><div><b>Non ho la chiave</b></div></button>
         <button type="button" class="opt" data-key="1"><span class="ic">🔑</span><div><b>Ho la chiave</b></div></button></div></div>
       <div id="kWrap">
-        ${u.has_key ? '' : '<div class="field"><label for="kPin">PIN di chi ha le chiavi</label><input class="input" id="kPin" type="password" inputmode="numeric" autocomplete="off"></div>'}
+        ${u.has_key ? '' : '<div class="field"><label for="kPin">PIN di chi ha le chiavi</label><input class="input" id="kPin" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"></div>'}
         <div class="field"><label for="kPhone">Numero WhatsApp</label><input class="input" id="kPhone" type="tel" inputmode="tel" value="${esc(u.phone)}"></div></div>
       <button class="btn" id="kGo">Salva</button><button class="btn ghost" id="kBack">Indietro</button>`, (root) => {
       const err = errBox(root);
