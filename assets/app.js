@@ -21,12 +21,13 @@
     cfg: null, bookings: [], users: [], today: null, now: 0, sel: null, online: true, loadedOnce: false,
     room: store.get('room', ''),        // codice della WeRoom (dopo la password)
     meId: store.get('me', null),        // id dell'utente collegato su questo dispositivo
+    keyToken: store.get('ktok', ''),    // prova che chi ha la chiave ha messo il PIN
     prefs: store.get('prefs', {}),      // { needKey }
     sheetOpen: false,
   };
   const me = () => S.users.find((u) => u.id === S.meId) || null;
   const userOf = (id) => S.users.find((u) => u.id === id) || null;
-  const setMe = (id) => { S.meId = id; store.set('me', id); render(); };
+  const setMe = (id, tok = '') => { S.meId = id; S.keyToken = tok; store.set('me', id); store.set('ktok', tok || null); render(); };
 
   /* ---------- date & orari ---------- */
   const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -68,11 +69,11 @@
     let data = {};
     try { data = await res.json(); } catch {}
     if (data.gate) { S.room = ''; store.set('room', null); showGate(); }
-    if (data.login) { setMe(null); }
+    if (data.login && S.meId) { setMe(null); setTimeout(() => openLogin(data.error), 50); }
     if (!res.ok) { const e = new Error(data.error || 'Errore di rete'); e.status = res.status; e.data = data; throw e; }
     return data;
   }
-  const post = (action, body = {}) => api(action, {}, { user_id: S.meId, ...body });
+  const post = (action, body = {}) => api(action, {}, { user_id: S.meId, key_token: S.keyToken, ...body });
 
   async function load() {
     if (!S.room) return showGate();
@@ -274,8 +275,22 @@
   function confirmMe(u) {
     openSheet(`<div class="center"><span class="av big${u.has_key ? ' key' : ''}">${esc(u.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span></div>
       <h3 class="center">Sei ${esc(u.name)}?</h3><p class="sub center">@${esc(u.username)}${u.has_key ? ' · 🔑 ha la chiave' : ''}</p>
+      <div class="err"></div>
+      ${u.has_key ? `<div class="field"><label for="cPin">PIN della chiave</label>
+        <input class="input" id="cPin" type="password" inputmode="numeric" autocomplete="off" placeholder="Serve per entrare negli account con la chiave"></div>` : ''}
       <button class="btn" id="cYes">Sì, sono io</button><button class="btn ghost" id="cNo">No, torna alla lista</button>`, (root) => {
-      root.querySelector('#cYes').onclick = () => { setMe(u.id); closeSheet(); toast(`Ciao ${u.name.split(' ')[0]}!`); };
+      const err = errBox(root); const pin = root.querySelector('#cPin');
+      const go = async () => {
+        const btn = root.querySelector('#cYes');
+        try {
+          btn.disabled = true;
+          const r = u.has_key ? await api('login', {}, { user_id: u.id, pin: pin.value.trim() }) : { key_token: '' };
+          setMe(u.id, r.key_token); closeSheet(); toast(`Ciao ${u.name.split(' ')[0]}!`);
+        } catch (e) { err(e.message); if (pin) pin.select(); }
+        btn.disabled = false;
+      };
+      root.querySelector('#cYes').onclick = go;
+      if (pin) { pin.onkeydown = (e) => { if (e.key === 'Enter') go(); }; setTimeout(() => pin.focus(), 300); }
       root.querySelector('#cNo').onclick = () => openLogin();
     });
   }
@@ -331,7 +346,7 @@
         const btn = root.querySelector('#rGo'); btn.disabled = true; btn.textContent = 'Registro…';
         try {
           const r = await api('register', {}, { full_name: name, username: user, has_key: f.hasKey, pin: root.querySelector('#rPin').value.trim(), phone: root.querySelector('#rPhone').value });
-          S.users.push(r.user); setMe(r.user.id); S.lastSig = null; load();
+          S.users.push(r.user); setMe(r.user.id, r.key_token); S.lastSig = null; load();
           closeSheet(); toast(`Benvenuto ${r.user.name.split(' ')[0]}!`);
           if (/\b(gatt[oaie]|miao|cat)\b/i.test(r.user.name + ' ' + r.user.username)) setTimeout(cat, 500);
         } catch (e) { err(e.message); }
@@ -385,7 +400,8 @@
       root.querySelector('#kBack').onclick = openProfile;
       root.querySelector('#kGo').onclick = async () => {
         try {
-          await post('update_me', { has_key: f.hasKey, pin: root.querySelector('#kPin')?.value.trim() || '', phone: root.querySelector('#kPhone').value });
+          const r = await post('update_me', { has_key: f.hasKey, pin: root.querySelector('#kPin')?.value.trim() || '', phone: root.querySelector('#kPhone').value });
+          S.keyToken = r.key_token; store.set('ktok', r.key_token || null);
           S.lastSig = null; await load(); toast('Salvato'); openProfile();
         } catch (e) { err(e.message); }
       };

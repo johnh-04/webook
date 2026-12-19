@@ -8,7 +8,11 @@
  * POST enter      {password}                         → {key} da mandare in X-WeRoom
  * GET  config                                        → orari e regole
  * GET  data       &from=Y-m-d&to=Y-m-d               → prenotazioni + utenti
+ * POST login      {user_id, pin}                     → solo per chi ha la chiave: {key_token}
  * POST register   {full_name, username, has_key, pin, phone}
+ *
+ * Chi ha la chiave manda in ogni richiesta anche key_token (ottenuto col PIN):
+ * senza, il server non lo fa agire con il suo account.
  * POST update_me  {user_id, has_key, pin, phone}
  * POST delete_user{user_id, id}                      → se stesso, o chi ha la chiave
  * POST create     {user_id, day, start, end, needs_key, note}
@@ -78,7 +82,14 @@ function check_room() {
 function user_by_id($id) {
   $st = db()->prepare('SELECT * FROM users WHERE id = ?'); $st->execute([(int)$id]); return $st->fetch() ?: null;
 }
-function me() { $u = user_by_id(input()['user_id'] ?? 0); if (!$u) fail('Accedi prima di continuare', 401, ['login' => true]); return $u; }
+// codice che dimostra di aver messo il PIN per questo account (cambia se cambia ADMIN_PIN)
+function key_token($id) { global $CFG; return hash_hmac('sha256', 'key:' . (int)$id, (string)$CFG['admin_pin']); }
+function me() {
+  $u = user_by_id(input()['user_id'] ?? 0);
+  if (!$u) fail('Accedi prima di continuare', 401, ['login' => true]);
+  if ($u['has_key'] && !hash_equals(key_token($u['id']), (string)(input()['key_token'] ?? ''))) fail('Per questo account serve il PIN della chiave', 401, ['login' => true]);
+  return $u;
+}
 function me_with_key() { $u = me(); if (!$u['has_key']) fail('Solo chi ha la chiave può farlo', 403); return $u; }
 function public_user($u) {
   return ['id' => (int)$u['id'], 'username' => $u['username'], 'name' => $u['full_name'], 'has_key' => (bool)$u['has_key'],
@@ -116,6 +127,13 @@ case 'data':
   $users = db()->query('SELECT * FROM users ORDER BY full_name')->fetchAll();
   out(['today' => $today, 'now' => $nowMin, 'bookings' => array_map('public_booking', $st->fetchAll()), 'users' => array_map('public_user', $users)]);
 
+case 'login':
+  $in = input(); $u = user_by_id($in['user_id'] ?? 0);
+  if (!$u) fail('Utente non trovato', 404);
+  if (!$u['has_key']) out(['ok' => true, 'key_token' => '']);
+  if ((string)($in['pin'] ?? '') !== (string)$CFG['admin_pin']) { sleep(1); fail('PIN sbagliato', 403); }
+  out(['ok' => true, 'key_token' => key_token($u['id'])]);
+
 case 'register':
   $in = input();
   $name = norm_name($in['full_name'] ?? '');
@@ -129,7 +147,8 @@ case 'register':
   try {
     db()->prepare('INSERT INTO users (username, full_name, has_key, phone) VALUES (?,?,?,?)')->execute([$user, $name, $hasKey ? 1 : 0, $hasKey ? $phone : null]);
   } catch (PDOException $e) { fail("Lo username \"$user\" è già preso", 409); }
-  out(['ok' => true, 'user' => public_user(user_by_id(db()->lastInsertId()))]);
+  $nu = user_by_id(db()->lastInsertId());
+  out(['ok' => true, 'user' => public_user($nu), 'key_token' => $nu['has_key'] ? key_token($nu['id']) : '']);
 
 case 'update_me':
   $u = me(); $in = input();
@@ -137,7 +156,7 @@ case 'update_me':
   if ($hasKey && !$u['has_key'] && (string)($in['pin'] ?? '') !== (string)$CFG['admin_pin']) fail('PIN della chiave sbagliato', 403);
   if ($hasKey && strlen($phone) < 8) fail('Metti il numero WhatsApp');
   db()->prepare('UPDATE users SET has_key = ?, phone = ? WHERE id = ?')->execute([$hasKey ? 1 : 0, $hasKey ? $phone : null, $u['id']]);
-  out(['ok' => true, 'user' => public_user(user_by_id($u['id']))]);
+  out(['ok' => true, 'user' => public_user(user_by_id($u['id'])), 'key_token' => $hasKey ? key_token($u['id']) : '']);
 
 case 'delete_user':
   $u = me(); $id = (int)(input()['id'] ?? 0);
