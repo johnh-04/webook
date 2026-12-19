@@ -421,8 +421,6 @@
   /* ---------- easter egg: tocca 5 volte "WeBook" e arriva il gatto ---------- */
   let catTaps = 0, catTimer, catBusy = false;
   const CAT_SVG = `<svg viewBox="0 0 120 90" fill="currentColor" aria-hidden="true">
-    <g class="bubble"><rect x="58" y="0" width="54" height="24" rx="12" fill="var(--accent)"/><path d="M70 22l-6 8 12-8z" fill="var(--accent)"/>
-      <text x="85" y="16.5" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent-ink)" font-family="inherit">Miao!</text></g>
     <path class="tail" d="M22 54c-10-2-16-10-15-20 1-6 6-8 8-5s-2 5-2 8c0 6 5 10 11 11z"/>
     <rect class="leg" x="28" y="66" width="6" height="20" rx="3"/><rect class="leg b" x="36" y="66" width="6" height="20" rx="3"/>
     <rect class="leg b" x="66" y="66" width="6" height="20" rx="3"/><rect class="leg" x="74" y="66" width="6" height="20" rx="3"/>
@@ -436,7 +434,7 @@
     </g></svg>`;
   function cat() {
     if (catBusy) return; catBusy = true;
-    const el = document.createElement('div'); el.className = 'cat'; el.innerHTML = CAT_SVG;
+    const el = document.createElement('div'); el.className = 'cat'; el.innerHTML = '<div class="cat-say">Sono il gatto di Mongelli, saluti!</div>' + CAT_SVG;
     document.body.appendChild(el); document.body.classList.add('cat-on');
     const paws = setInterval(() => {
       const r = el.getBoundingClientRect(); if (r.left < 0 || r.left > innerWidth) return;

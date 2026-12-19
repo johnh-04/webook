@@ -274,7 +274,12 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .cat .leg.b { animation-delay: -.35s; }
 .cat .tail { transform-box: fill-box; transform-origin: 0% 100%; animation: cat-tail .9s ease-in-out infinite alternate; }
 .cat .body { animation: cat-bob .35s ease-in-out infinite alternate; }
-.cat .bubble { opacity: 0; animation: cat-say 7s linear forwards; }
+.cat-say {
+  position: absolute; bottom: 74px; left: 82px; transform: translateX(-50%); white-space: nowrap;
+  background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 14px;
+  padding: 8px 14px; border-radius: 16px; opacity: 0; animation: cat-say 7s linear forwards;
+}
+.cat-say::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
 @keyframes cat-walk { 0% { left: -140px; } 42%, 58% { left: calc(50% - 60px); } 100% { left: calc(100% + 20px); } }
 @keyframes cat-leg { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
 @keyframes cat-tail { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
