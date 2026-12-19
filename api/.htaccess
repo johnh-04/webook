@@ -1,0 +1,4 @@
+# Lo schema non deve essere scaricabile dal web
+<Files "schema.sql">
+  Require all denied
+</Files>

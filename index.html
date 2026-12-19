@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>WeBook · Auletta WePhysics</title>
+  <meta name="description" content="Prenota l'auletta WePhysics in pochi secondi e guarda in tempo reale quando è libera.">
+  <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="WeBook">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <button class="icon-btn" id="btnMine" aria-label="Le mie prenotazioni">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+      <span class="badge" id="mineCount" hidden>0</span>
+    </button>
+    <a class="brand" href="./">
+      <h1><span class="we">We</span>Book</h1>
+      <small><i class="live" id="live"></i><span id="roomName">Auletta WePhysics</span></small>
+    </a>
+    <button class="icon-btn" id="btnInfo" aria-label="Come funziona">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="now" id="now"><i class="dot"></i><div><strong>Carico…</strong><span>&nbsp;</span></div></section>
+
+  <nav class="days" id="days" aria-label="Scegli il giorno"></nav>
+
+  <div class="dayhead">
+    <h2 id="dayTitle">&nbsp;</h2>
+    <span class="free-count" id="freeCount"></span>
+  </div>
+
+  <section class="timeline" id="timeline" aria-label="Orari del giorno"></section>
+
+  <p class="foot">WeBook · fatto per WePhysics · <a href="admin.html">area chiavi</a></p>
+</main>
+
+<button class="fab" id="fab">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  Prenota
+</button>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

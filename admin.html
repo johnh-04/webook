@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>WeBook · Area chiavi</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    body { padding-bottom: 40px; }
+    .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 4px; font-size: 18px; }
+    .card > p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+    .kh { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+    .kh:first-of-type { border-top: 0; }
+    .kh .m { flex: 1; min-width: 0; }
+    .kh .m b { display: block; }
+    .kh .m span { font-size: 13px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kh button { width: auto; padding: 0 14px; }
+    .check { display: flex; gap: 10px; align-items: center; font-size: 15px; margin: 4px 0 12px; }
+    .check input { width: 20px; height: 20px; accent-color: var(--accent); }
+    .off { opacity: .45; }
+  </style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="icon-btn" href="./" aria-label="Torna all'app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a>
+  <div class="brand"><h1><span class="we">We</span>Book</h1><small>Area chiavi</small></div><span></span>
+</div></header>
+
+<main class="wrap" style="padding-top:8px">
+  <section class="card" id="login">
+    <h2>Entra</h2><p>Serve il PIN che hanno solo gli admin e chi ha le chiavi.</p>
+    <div class="err" id="lErr"></div>
+    <div class="field"><input class="input" id="pin" type="password" inputmode="numeric" placeholder="PIN" autocomplete="off"></div>
+    <button class="btn" id="lGo">Entra</button>
+  </section>
+
+  <div id="panel" hidden>
+    <section class="card">
+      <h2>Richieste di apertura</h2><p>Prenotazioni di chi non ha le chiavi.</p>
+      <div id="reqs"></div>
+    </section>
+
+    <section class="card">
+      <h2>Chi ha le chiavi</h2><p>Ricevono l'avviso quando qualcuno chiede di aprire. Il telefono serve per il bottone WhatsApp.</p>
+      <div id="khList"></div>
+      <button class="btn ghost sm" id="khAdd" style="margin-top:12px">+ Aggiungi persona</button>
+    </section>
+
+    <section class="card">
+      <h2>Prova gli avvisi</h2><p>Manda un messaggio di prova su Telegram / email a chi ha le chiavi.</p>
+      <button class="btn ghost sm" id="test">Manda messaggio di prova</button>
+    </section>
+
+    <button class="btn ghost" id="logout">Esci da questo dispositivo</button>
+  </div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script>
+(() => {
+  const API = window.WEBOOK_API || 'api/';
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  const prefs = JSON.parse(localStorage.getItem('webook_prefs') || '{}');
+  const savePrefs = () => localStorage.setItem('webook_prefs', JSON.stringify(prefs));
+  let tt; const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2600); };
+
+  async function api(action, body, params = {}) {
+    const qs = new URLSearchParams({ action, ...params }).toString();
+    const res = await fetch(`${API}?${qs}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: prefs.pin, ...body }) } : { cache: 'no-store' });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || 'Errore di rete');
+    return d;
+  }
+
+  async function enter(pin) {
+    prefs.pin = pin;
+    try { await api('admin_keyholders', {}); savePrefs(); $('#login').hidden = true; $('#panel').hidden = false; refresh(); }
+    catch (e) { $('#lErr').textContent = e.message; $('#lErr').classList.add('show'); }
+  }
+  $('#lGo').onclick = () => enter($('#pin').value.trim());
+  $('#pin').onkeydown = (e) => { if (e.key === 'Enter') enter($('#pin').value.trim()); };
+  if (prefs.pin) enter(prefs.pin);
+
+  let KH = [];
+  async function refresh() {
+    KH = (await api('admin_keyholders', {})).keyholders;
+    $('#khList').innerHTML = KH.length ? KH.map((k) => `<div class="kh${+k.active ? '' : ' off'}"><div class="m"><b>${esc(k.name)}</b>
+      <span>${[k.phone && '📱 ' + k.phone, k.email && '✉️ ' + k.email, k.telegram_chat_id && '✈️ Telegram'].filter(Boolean).map(esc).join(' · ') || 'nessun contatto'}</span></div>
+      <button class="btn ghost sm" data-id="${k.id}">Modifica</button></div>`).join('') : '<div class="empty">Ancora nessuno. Aggiungi chi ha la copia della chiave.</div>';
+
+    const today = new Date(); const from = today.toISOString().slice(0, 10);
+    const to = new Date(today.getTime() + 60 * 864e5).toISOString().slice(0, 10);
+    const bk = (await api('bookings', null, { from, to })).bookings.filter((b) => b.needs_key);
+    $('#reqs').innerHTML = bk.length ? bk.map((b) => `<div class="kh"><div class="m"><b>${esc(b.name)}</b>
+      <span>${new Date(b.day + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })} · ${hm(b.start)}–${hm(b.end)} · ${b.claimed_by ? '🔑 apre ' + esc(b.claimed_by) : '⏳ nessuno ancora'}</span></div>
+      <a class="btn ${b.claimed_by ? 'ghost' : ''} sm" style="width:auto;padding:0 14px" href="./#b${b.id}">${b.claimed_by ? 'Apri' : 'Apro io'}</a></div>`).join('')
+      : '<div class="empty">Nessuna richiesta in arrivo.</div>';
+  }
+
+  $('#khList').onclick = (e) => { const b = e.target.closest('button[data-id]'); if (b) editKh(KH.find((k) => k.id == b.dataset.id)); };
+  $('#khAdd').onclick = () => editKh({ active: 1, show_phone: 1 });
+
+  function editKh(k) {
+    $('#sheetBody').innerHTML = `<h3>${k.id ? 'Modifica' : 'Nuova persona'}</h3><p class="sub">Chi ha una copia della chiave.</p>
+      <div class="err" id="kErr"></div>
+      <div class="field"><label>Nome e cognome</label><input class="input" id="kName" value="${esc(k.name)}"></div>
+      <div class="field"><label>Telefono WhatsApp (con prefisso, es. 393331234567)</label><input class="input" id="kPhone" inputmode="tel" value="${esc(k.phone)}"></div>
+      <label class="check"><input type="checkbox" id="kShow" ${+k.show_phone ? 'checked' : ''}> Mostra il bottone WhatsApp a chi prenota</label>
+      <div class="field"><label>Email (riceve l'avviso automatico)</label><input class="input" id="kEmail" type="email" value="${esc(k.email)}"></div>
+      <div class="field"><label>Telegram chat id (facoltativo)</label><input class="input" id="kTg" value="${esc(k.telegram_chat_id)}"></div>
+      <label class="check"><input type="checkbox" id="kActive" ${+k.active ? 'checked' : ''}> Attivo (riceve gli avvisi)</label>
+      <button class="btn" id="kSave">Salva</button>
+      ${k.id ? '<button class="btn danger" id="kDel">Rimuovi</button>' : ''}`;
+    $('#scrim').classList.add('open'); $('#sheet').classList.add('open');
+    $('#kSave').onclick = async () => {
+      try {
+        await api('admin_save_keyholder', { id: k.id, name: $('#kName').value, phone: $('#kPhone').value.replace(/[^\d+]/g, '').replace(/^\+/, ''),
+          email: $('#kEmail').value, telegram_chat_id: $('#kTg').value, show_phone: $('#kShow').checked, active: $('#kActive').checked });
+        close(); toast('Salvato'); refresh();
+      } catch (e) { $('#kErr').textContent = e.message; $('#kErr').classList.add('show'); }
+    };
+    if (k.id) $('#kDel').onclick = async () => { if (confirm(`Rimuovere ${k.name}?`)) { await api('admin_delete_keyholder', { id: k.id }); close(); toast('Rimosso'); refresh(); } };
+  }
+  const close = () => { $('#scrim').classList.remove('open'); $('#sheet').classList.remove('open'); };
+  $('#scrim').onclick = close;
+
+  $('#test').onclick = async () => {
+    try { const r = await api('admin_test_notify', {}); toast(r.sent.length ? `Inviato via ${r.sent.join(' e ')}` : 'Nessun canale configurato (vedi README)'); }
+    catch (e) { toast(e.message); }
+  };
+  $('#logout').onclick = () => { delete prefs.pin; savePrefs(); location.reload(); };
+})();
+</script>
+</body>
+</html>
