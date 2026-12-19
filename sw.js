@@ -1,7 +1,7 @@
 // WeBook service worker: rende l'app installabile e la apre anche con rete scarsa.
 // Le prenotazioni (api/) NON vengono mai prese dalla cache: sono sempre quelle vere.
-const CACHE = 'webook-v5';
-const SHELL = ['./', 'index.html', 'assets/style.css', 'assets/app.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'favicon.svg', 'favicon.ico'];
+const CACHE = 'webook-v6';
+const SHELL = ['./', 'index.html', 'assets/style.css', 'assets/app.js', 'config.js', 'manifest.webmanifest', 'img/icon-192.png', 'favicon.svg', 'favicon.ico'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

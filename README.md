@@ -10,7 +10,7 @@ admin.html            area chiavi: chi ha le chiavi, richieste di apertura, prov
 config.js             indirizzo dell'API
 assets/style.css      stile (chiaro/scuro automatico, mobile first)
 assets/app.js         logica: aggiornamento ogni 5 s, prenota, cancella, "apro io"
-manifest.webmanifest  + sw.js + icons/  → installabile come app sul telefono
+manifest.webmanifest  + sw.js + img/  → installabile come app sul telefono
 api/index.php         tutta l'API in un file
 api/schema.sql        tabelle MySQL (create da sole al primo avvio)
 api/config.php        configurazione (legge le variabili di Railway)
