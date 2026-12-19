@@ -291,3 +291,32 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .fab { transition: opacity .3s, transform .3s; }
 body.cat-on .fab { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(20px); }
 @media (min-width: 700px) { body.cat-on .fab { transform: translateY(20px); } }
+
+/* ---------- WeRoom: schermata password ---------- */
+.gate { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow-y: auto; }
+.gate-box { max-width: 380px; margin: 0 auto; padding: calc(56px + env(safe-area-inset-top)) 24px 40px; text-align: center; }
+.gate-box img { border-radius: 22px; box-shadow: var(--shadow); }
+.gate-box h1 { margin: 18px 0 6px; font-size: 40px; letter-spacing: -.03em; font-weight: 800; }
+.gate-box h1 .we { color: var(--accent); }
+.gate-box > p { color: var(--muted); margin: 0 0 26px; font-size: 17px; }
+.gate-box > p b { color: var(--ink); }
+.gate-box .input { margin-bottom: 12px; text-align: center; }
+.gate-box .hint { margin-top: 16px; }
+body.gated { overflow: hidden; }
+body.gated .fab { display: none; }
+
+/* ---------- utenti ---------- */
+.avatar, .av {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 800; letter-spacing: .02em; flex: none;
+}
+.avatar.key, .av.key { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--key); }
+.av { width: 40px; height: 40px; font-size: 14px; }
+.av.big { width: 72px; height: 72px; font-size: 26px; margin: 4px auto 12px; }
+.list { max-height: 46vh; overflow-y: auto; }
+.sheet .list#pList { max-height: none; }
+.item.user .m span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.mini { flex: none; font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 99px; background: var(--card); color: var(--muted); text-decoration: none; }
+.mini.wa { background: #25d366; color: #fff; }
+.mini.del { background: var(--busy-soft); color: var(--busy); cursor: pointer; }
+.item .mini + .mini { margin-left: -4px; }

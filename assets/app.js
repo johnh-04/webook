@@ -15,16 +15,18 @@
   /* ---------- stato ---------- */
   const store = {
     get(k, d) { try { return JSON.parse(localStorage.getItem('webook_' + k)) ?? d; } catch { return d; } },
-    set(k, v) { try { localStorage.setItem('webook_' + k, JSON.stringify(v)); } catch {} },
+    set(k, v) { try { v === null ? localStorage.removeItem('webook_' + k) : localStorage.setItem('webook_' + k, JSON.stringify(v)); } catch {} },
   };
   const S = {
-    cfg: null, bookings: [], today: null, now: 0, sel: null, online: true, loadedOnce: false,
-    mine: store.get('mine', {}),           // { idPrenotazione: token }
-    prefs: store.get('prefs', {}),         // { name, hasKey, khName, pin }
-    keyholders: null, sheetOpen: false,
+    cfg: null, bookings: [], users: [], today: null, now: 0, sel: null, online: true, loadedOnce: false,
+    room: store.get('room', ''),        // codice della WeRoom (dopo la password)
+    meId: store.get('me', null),        // id dell'utente collegato su questo dispositivo
+    prefs: store.get('prefs', {}),      // { needKey }
+    sheetOpen: false,
   };
-  const savePrefs = () => store.set('prefs', S.prefs);
-  const saveMine = () => store.set('mine', S.mine);
+  const me = () => S.users.find((u) => u.id === S.meId) || null;
+  const userOf = (id) => S.users.find((u) => u.id === id) || null;
+  const setMe = (id) => { S.meId = id; store.set('me', id); render(); };
 
   /* ---------- date & orari ---------- */
   const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -41,33 +43,54 @@
   const dayBookings = (day) => S.bookings.filter((b) => b.day === day).sort((a, b) => a.start - b.start);
   const bookingAt = (day, m) => S.bookings.find((b) => b.day === day && b.start <= m && b.end > m);
   const isPast = (day, slotEnd) => day < S.today || (day === S.today && slotEnd <= S.now);
-  const isMine = (b) => !!S.mine[b.id];
+  const isMine = (b) => S.meId && b.user_id === S.meId;
+  const keyIcon = (uid) => userOf(uid)?.has_key ? ' 🔑' : '';
+
+  // nome → username suggerito: "Mario De Santìs" → "mario.desantis"
+  const suggestUsername = (name) => {
+    const parts = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return parts.join('');
+    let base = (parts[0] + '.' + parts.slice(1).join('')).slice(0, 20).replace(/[._]+$/, '');
+    let u = base, i = 2;
+    while (S.users.some((x) => x.username === u)) u = base.slice(0, 18) + i++;
+    return u;
+  };
+  // come lo salverà il server: "mario de SANTIS" → "Mario De Santis"
+  const normName = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 
   /* ---------- API ---------- */
   async function api(action, params = {}, body = null) {
     const qs = new URLSearchParams({ action, ...params }).toString();
+    const headers = { 'X-WeRoom': S.room };
+    if (body) headers['Content-Type'] = 'application/json';
     const res = await fetch(`${API}${API.includes('?') ? '&' : '?'}${qs}`, body
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-      : { cache: 'no-store' });
+      ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers, cache: 'no-store' });
     let data = {};
     try { data = await res.json(); } catch {}
-    if (!res.ok) { const e = new Error(data.error || 'Errore di rete'); e.status = res.status; throw e; }
+    if (data.gate) { S.room = ''; store.set('room', null); showGate(); }
+    if (data.login) { setMe(null); }
+    if (!res.ok) { const e = new Error(data.error || 'Errore di rete'); e.status = res.status; e.data = data; throw e; }
     return data;
   }
+  const post = (action, body = {}) => api(action, {}, { user_id: S.meId, ...body });
 
   async function load() {
+    if (!S.room) return showGate();
     try {
       if (!S.cfg) S.cfg = await api('config');
-      const to = addDays(S.cfg.today, S.cfg.max_days_ahead + 1);
-      const d = await api('bookings', { from: S.cfg.today, to });
-      const sig = JSON.stringify(d.bookings) + d.now;
+      const d = await api('data', { from: S.cfg.today, to: addDays(S.cfg.today, S.cfg.max_days_ahead + 1) });
+      const sig = JSON.stringify([d.bookings, d.users, d.now]);
       S.today = d.today; S.now = d.now;
       if (!S.sel || S.sel < S.today) S.sel = firstOpenDay(S.today);
       setOnline(true);
-      if (sig !== S.lastSig) { S.lastSig = sig; S.bookings = d.bookings; render(); }
-      cleanMine();
+      if (sig !== S.lastSig) {
+        S.lastSig = sig; S.bookings = d.bookings; S.users = d.users;
+        if (S.meId && !me()) setMe(null);           // account eliminato
+        render();
+      }
       if (!S.loadedOnce) { S.loadedOnce = true; handleHash(); }
     } catch (e) {
+      if (e.data?.gate) return;
       setOnline(false);
       if (!S.cfg) $('#now').innerHTML = `<i class="dot"></i><div><strong>Non riesco a collegarmi</strong><span>Controlla la connessione, riprovo da solo.</span></div>`;
     }
@@ -77,25 +100,45 @@
     if (S.online !== on && on && S.loadedOnce) toast('Di nuovo online');
     S.online = on; $('#live').classList.toggle('off', !on);
   }
-  function cleanMine() {
-    let changed = false;
-    for (const id of Object.keys(S.mine)) {
-      if (!S.bookings.some((b) => String(b.id) === id)) { delete S.mine[id]; changed = true; }
-    }
-    if (changed) saveMine();
-  }
   function firstOpenDay(from) {
     for (let i = 0; i < 14; i++) { const d = addDays(from, i); if (isOpenDay(d)) return d; }
     return from;
   }
 
+  /* ---------- password della WeRoom ---------- */
+  function showGate() {
+    const g = $('#gate'); if (!g.hidden) return;
+    g.hidden = false; document.body.classList.add('gated');
+    setTimeout(() => $('#gatePw').focus(), 50);
+  }
+  async function enterRoom() {
+    const pw = $('#gatePw').value; const err = $('#gateErr'); const btn = $('#gateGo');
+    if (!pw) return;
+    btn.disabled = true; btn.textContent = 'Controllo…';
+    try {
+      const r = await api('enter', {}, { password: pw });
+      S.room = r.key; store.set('room', r.key);
+      $('#gate').hidden = true; document.body.classList.remove('gated'); $('#gatePw').value = '';
+      await load();
+      if (!me()) openLogin('Benvenuto nella WeRoom! Ora dicci chi sei.');
+    } catch (e) { err.textContent = e.message; err.classList.add('show'); $('#gatePw').select(); }
+    btn.disabled = false; btn.textContent = 'Entra';
+  }
+
   /* ---------- render ---------- */
   function render() {
-    if (!S.cfg) return;
+    if (!S.cfg || !S.today) return;
     $('#roomName').textContent = S.cfg.room_name;
-    renderNow(); renderDays(); renderTimeline();
-    const n = S.bookings.filter(isMine).length;
-    $('#mineCount').hidden = !n; $('#mineCount').textContent = n;
+    renderNow(); renderDays(); renderTimeline(); renderAccount();
+  }
+
+  function renderAccount() {
+    const u = me(); const b = $('#btnMe');
+    const initials = u ? u.name.split(' ').map((w) => w[0]).slice(0, 2).join('') : '';
+    b.innerHTML = u
+      ? `<span class="avatar${u.has_key ? ' key' : ''}">${esc(initials)}</span>`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>`;
+    b.setAttribute('aria-label', u ? `Profilo di ${u.name}` : 'Accedi');
   }
 
   function renderNow() {
@@ -105,13 +148,12 @@
     let cls = '', title = '', sub = '';
     if (cur) {
       cls = 'busy'; title = `Occupata · ${esc(cur.name)}`;
-      // fino a quando resta occupata di fila
       let end = cur.end, nx;
       while ((nx = S.bookings.find((b) => b.day === t && b.start === end))) end = nx.end;
       sub = `fino alle ${hm(cur.end)}` + (end !== cur.end ? ` · poi occupata fino alle ${hm(end)}` : '');
     } else if (isOpenDay(t) && m >= c.open && m < c.close) {
       const next = upcoming.find((b) => b.day === t);
-      cls = ''; title = 'Libera adesso';
+      title = 'Libera adesso';
       sub = next ? `fino alle ${hm(next.start)} · poi ${esc(next.name)}` : `per il resto della giornata (fino alle ${hm(c.close)})`;
     } else {
       cls = 'closed'; title = 'Fuori orario';
@@ -148,8 +190,8 @@
       tl.innerHTML = `<div class="closed-day"><strong>Aula non prenotabile</strong>Questo giorno l'auletta è chiusa.</div>`;
       return;
     }
-    let rows = '', free = 0, i = 0;
-    for (let m = c.open; m < c.close; m += c.slot, i++) {
+    let rows = '', free = 0;
+    for (let m = c.open; m < c.close; m += c.slot) {
       const b = bookingAt(day, m); const past = isPast(day, m + c.slot);
       const label = `<span class="t">${hm(m)}</span>`;
       if (b) rows += `<div class="slot">${label}</div>`;
@@ -162,7 +204,7 @@
       const short = h < 2;
       rows += `<button class="bk${isMine(b) ? ' mine' : ''}${isPast(day, b.end) ? ' ended' : ''}${short ? ' short' : ''}" data-id="${b.id}"
         style="top:calc(var(--row) * ${top} + 3px);height:calc(var(--row) * ${h} - 6px)">
-        <b>${esc(b.name)}${isMine(b) ? ' · tu' : ''}</b><span>${hm(b.start)}–${hm(b.end)}</span>${short ? '' : key}</button>`;
+        <b>${esc(b.name)}${keyIcon(b.user_id)}${isMine(b) ? ' · tu' : ''}</b><span>${hm(b.start)}–${hm(b.end)}</span>${short ? '' : key}</button>`;
     }
     if (day === S.today && S.now >= c.open && S.now < c.close) {
       rows += `<div class="nowline" style="top:calc(var(--row) * ${(S.now - c.open) / c.slot})"></div>`;
@@ -182,6 +224,192 @@
     $('#scrim').classList.remove('open'); $('#sheet').classList.remove('open'); S.sheetOpen = false;
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
+  const errBox = (root, sel = '.err') => (t) => { const e = root.querySelector(sel); e.textContent = t; e.classList.toggle('show', !!t); };
+
+  /* ---------- accesso ---------- */
+  function userRow(u, extra = '') {
+    return `<button class="item user" data-uid="${u.id}"><span class="av${u.has_key ? ' key' : ''}">${esc(u.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span>
+      <span class="m"><b>${esc(u.name)}${u.has_key ? ' 🔑' : ''}</b><span class="hint" style="margin:0">@${esc(u.username)}</span></span>${extra}</button>`;
+  }
+  function filterUsers(q) {
+    q = q.trim().toLowerCase();
+    return S.users.filter((u) => !q || u.name.toLowerCase().includes(q) || u.username.includes(q));
+  }
+
+  function openLogin(msg = '') {
+    openSheet(`
+      <h3>Chi sei?</h3>
+      <p class="sub">${esc(msg || 'Cerca il tuo nome e toccalo. Niente password: resti collegato su questo dispositivo.')}</p>
+      <div class="field"><input class="input" id="lq" placeholder="Cerca nome o username" autocomplete="off"></div>
+      <div class="list" id="ll"></div>
+      <button class="btn ghost" id="lReg" style="margin-top:14px">Non ci sei? Registrati</button>`, (root) => {
+      const list = root.querySelector('#ll');
+      const draw = () => {
+        const us = filterUsers(root.querySelector('#lq').value);
+        list.innerHTML = us.length ? us.map((u) => userRow(u)).join('') : `<div class="empty">${S.users.length ? 'Nessuno con questo nome.' : 'Ancora nessun iscritto: sii il primo!'}</div>`;
+      };
+      draw();
+      root.querySelector('#lq').oninput = draw;
+      list.onclick = (e) => { const r = e.target.closest('[data-uid]'); if (r) confirmMe(userOf(+r.dataset.uid)); };
+      root.querySelector('#lReg').onclick = () => openRegister();
+    });
+  }
+  function confirmMe(u) {
+    openSheet(`<div class="center"><span class="av big${u.has_key ? ' key' : ''}">${esc(u.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span></div>
+      <h3 class="center">Sei ${esc(u.name)}?</h3><p class="sub center">@${esc(u.username)}${u.has_key ? ' · 🔑 ha la chiave' : ''}</p>
+      <button class="btn" id="cYes">Sì, sono io</button><button class="btn ghost" id="cNo">No, torna alla lista</button>`, (root) => {
+      root.querySelector('#cYes').onclick = () => { setMe(u.id); closeSheet(); toast(`Ciao ${u.name.split(' ')[0]}!`); };
+      root.querySelector('#cNo').onclick = () => openLogin();
+    });
+  }
+
+  function openRegister() {
+    const f = { userTouched: false, hasKey: false };
+    openSheet(`
+      <h3>Registrati</h3>
+      <p class="sub">Una volta sola. Poi per entrare tocchi il tuo nome.</p>
+      <div class="err"></div>
+      <div class="field"><label for="rName">Nome e cognome</label>
+        <input class="input" id="rName" autocomplete="name" autocapitalize="words" placeholder="Es. Maria Rossi">
+        <p class="hint" id="rPrev" style="margin:6px 0 0"></p></div>
+      <div class="field"><label for="rUser">Username</label>
+        <input class="input" id="rUser" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es. maria.rossi">
+        <p class="hint" id="rUserHint" style="margin:6px 0 0">Lettere minuscole, numeri, punto e _ (3-20).</p></div>
+      <div class="field"><span class="label">Chiave dell'aula</span><div class="choice">
+        <button type="button" class="opt" data-key="0"><span class="ic">🙋</span><div><b>Non ho la chiave</b><span>Quando prenoti puoi chiedere che qualcuno apra</span></div></button>
+        <button type="button" class="opt" data-key="1"><span class="ic">🔑</span><div><b>Ho la chiave</b><span>Serve il PIN di chi ha le chiavi</span></div></button>
+      </div></div>
+      <div id="rKey" hidden>
+        <div class="field"><label for="rPin">PIN di chi ha le chiavi</label><input class="input" id="rPin" type="password" inputmode="numeric" autocomplete="off"></div>
+        <div class="field"><label for="rPhone">Numero WhatsApp</label><input class="input" id="rPhone" type="tel" inputmode="tel" placeholder="Es. 333 123 4567">
+          <p class="hint" style="margin:6px 0 0">Chi prenota senza chiave potrà scriverti con un tocco.</p></div>
+      </div>
+      <button class="btn" id="rGo">Registrati</button>
+      <button class="btn ghost" id="rBack">Sono già registrato</button>`, (root) => {
+      const err = errBox(root);
+      const nameEl = root.querySelector('#rName'), userEl = root.querySelector('#rUser'), hint = root.querySelector('#rUserHint');
+      const checkUser = () => {
+        const u = userEl.value.trim().toLowerCase();
+        if (!u) { hint.textContent = 'Lettere minuscole, numeri, punto e _ (3-20).'; hint.style.color = ''; return; }
+        const valid = /^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$/.test(u), taken = S.users.some((x) => x.username === u);
+        hint.textContent = !valid ? 'Solo lettere minuscole, numeri, punto e _ (3-20), senza punto alla fine.' : taken ? `"${u}" è già preso` : `✓ @${u} è libero`;
+        hint.style.color = valid && !taken ? 'var(--free)' : 'var(--busy)';
+      };
+      nameEl.oninput = () => {
+        const n = normName(nameEl.value);
+        root.querySelector('#rPrev').textContent = n.includes(' ') ? `Comparirai come: ${n}` : '';
+        if (!f.userTouched) { userEl.value = suggestUsername(nameEl.value); checkUser(); }
+      };
+      userEl.oninput = () => { f.userTouched = true; userEl.value = userEl.value.toLowerCase().replace(/\s/g, ''); checkUser(); };
+      const drawKey = () => {
+        root.querySelectorAll('.opt').forEach((o) => o.classList.toggle('on', (o.dataset.key === '1') === f.hasKey));
+        root.querySelector('#rKey').hidden = !f.hasKey;
+      };
+      root.querySelectorAll('.opt').forEach((o) => o.onclick = () => { f.hasKey = o.dataset.key === '1'; drawKey(); });
+      drawKey();
+      root.querySelector('#rBack').onclick = () => openLogin();
+      root.querySelector('#rGo').onclick = async () => {
+        const name = normName(nameEl.value), user = userEl.value.trim().toLowerCase();
+        if (!name.includes(' ')) { err('Scrivi nome e cognome.'); return nameEl.focus(); }
+        const btn = root.querySelector('#rGo'); btn.disabled = true; btn.textContent = 'Registro…';
+        try {
+          const r = await api('register', {}, { full_name: name, username: user, has_key: f.hasKey, pin: root.querySelector('#rPin').value.trim(), phone: root.querySelector('#rPhone').value });
+          S.users.push(r.user); setMe(r.user.id); S.lastSig = null; load();
+          closeSheet(); toast(`Benvenuto ${r.user.name.split(' ')[0]}!`);
+          if (/\b(gatt[oaie]|miao|cat)\b/i.test(r.user.name + ' ' + r.user.username)) setTimeout(cat, 500);
+        } catch (e) { err(e.message); }
+        btn.disabled = false; btn.textContent = 'Registrati';
+      };
+      setTimeout(() => nameEl.focus(), 300);
+    });
+  }
+
+  /* ---------- profilo ---------- */
+  function openProfile() {
+    const u = me(); if (!u) return openLogin();
+    const mine = S.bookings.filter(isMine).sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
+    openSheet(`
+      <div class="center"><span class="av big${u.has_key ? ' key' : ''}">${esc(u.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span></div>
+      <h3 class="center">${esc(u.name)}</h3>
+      <p class="sub center">@${esc(u.username)} · ${u.has_key ? '🔑 hai la chiave' : 'senza chiave'}</p>
+      <span class="label">Le tue prenotazioni</span>
+      <div class="list" id="pList" style="margin-bottom:16px">${mine.length ? mine.map((b) => { const d = parseDay(b.day); return `
+        <button class="item" data-id="${b.id}"><span class="d"><span>${DOW[d.getDay()]}</span><b>${d.getDate()}</b></span>
+        <span class="m"><b>${hm(b.start)}–${hm(b.end)}</b><span class="hint" style="margin:0">${b.needs_key ? (b.claimed_by ? '🔑 apre ' + esc(b.claimed_by) : '🙋 in attesa di chi apre') : (u.has_key ? '🔑 apri tu' : '')}</span></span></button>`; }).join('')
+        : '<div class="empty">Nessuna prenotazione in arrivo.</div>'}</div>
+      <button class="btn" id="pNew">Nuova prenotazione</button>
+      <button class="btn ghost" id="pKey">${u.has_key ? 'Chiave e numero WhatsApp' : 'Ho anche io la chiave'}</button>
+      ${u.has_key ? '<button class="btn ghost" id="pTest">Prova avviso Telegram</button>' : ''}
+      <button class="btn ghost" id="pOut">Esci da questo dispositivo</button>
+      <button class="btn danger" id="pDel">Elimina il mio account</button>`, (root) => {
+      root.querySelector('#pList').onclick = (e) => { const i = e.target.closest('[data-id]'); if (i) openDetail(i.dataset.id); };
+      root.querySelector('#pNew').onclick = () => openBook();
+      root.querySelector('#pKey').onclick = openKeyEdit;
+      const t = root.querySelector('#pTest');
+      if (t) t.onclick = async () => { try { const r = await post('test_notify'); toast(r.sent ? 'Messaggio inviato su Telegram' : 'Telegram non è ancora configurato'); } catch (e) { toast(e.message); } };
+      root.querySelector('#pOut').onclick = () => { setMe(null); closeSheet(); toast('Sei uscito'); };
+      root.querySelector('#pDel').onclick = async () => {
+        if (!confirm('Eliminare il tuo account? Le tue prenotazioni future verranno cancellate.')) return;
+        try { await post('delete_user', { id: u.id }); setMe(null); closeSheet(); toast('Account eliminato'); S.lastSig = null; load(); } catch (e) { toast(e.message); }
+      };
+    });
+  }
+  function openKeyEdit() {
+    const u = me(); const f = { hasKey: u.has_key };
+    openSheet(`<h3>La chiave</h3><p class="sub">Chi ha la chiave può dire "apro io" e cancellare le prenotazioni di tutti.</p>
+      <div class="err"></div>
+      <div class="field"><div class="choice">
+        <button type="button" class="opt" data-key="0"><span class="ic">🙋</span><div><b>Non ho la chiave</b></div></button>
+        <button type="button" class="opt" data-key="1"><span class="ic">🔑</span><div><b>Ho la chiave</b></div></button></div></div>
+      <div id="kWrap">
+        ${u.has_key ? '' : '<div class="field"><label for="kPin">PIN di chi ha le chiavi</label><input class="input" id="kPin" type="password" inputmode="numeric" autocomplete="off"></div>'}
+        <div class="field"><label for="kPhone">Numero WhatsApp</label><input class="input" id="kPhone" type="tel" inputmode="tel" value="${esc(u.phone)}"></div></div>
+      <button class="btn" id="kGo">Salva</button><button class="btn ghost" id="kBack">Indietro</button>`, (root) => {
+      const err = errBox(root);
+      const draw = () => { root.querySelectorAll('.opt').forEach((o) => o.classList.toggle('on', (o.dataset.key === '1') === f.hasKey)); root.querySelector('#kWrap').hidden = !f.hasKey; };
+      root.querySelectorAll('.opt').forEach((o) => o.onclick = () => { f.hasKey = o.dataset.key === '1'; draw(); }); draw();
+      root.querySelector('#kBack').onclick = openProfile;
+      root.querySelector('#kGo').onclick = async () => {
+        try {
+          await post('update_me', { has_key: f.hasKey, pin: root.querySelector('#kPin')?.value.trim() || '', phone: root.querySelector('#kPhone').value });
+          S.lastSig = null; await load(); toast('Salvato'); openProfile();
+        } catch (e) { err(e.message); }
+      };
+    });
+  }
+
+  /* ---------- lista utenti ---------- */
+  function openUsers() {
+    const u = me();
+    openSheet(`<h3>Utenti</h3><p class="sub">${S.users.length} iscritti · 🔑 = ha la chiave. Non ricordi il tuo username? Cercalo qui.</p>
+      <div class="field"><input class="input" id="uq" placeholder="Cerca nome o username" autocomplete="off"></div>
+      <div class="list" id="ul"></div>
+      ${u ? '' : '<button class="btn" id="uLogin" style="margin-top:14px">Accedi o registrati</button>'}`, (root) => {
+      const list = root.querySelector('#ul');
+      const draw = () => {
+        const us = filterUsers(root.querySelector('#uq').value);
+        list.innerHTML = us.length ? us.map((x) => userRow(x,
+          (x.has_key && x.phone ? `<a class="mini wa" href="https://wa.me/${x.phone}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(x.name)}">WhatsApp</a>` : '')
+          + (u?.has_key && x.id !== u.id ? `<span class="mini del" data-del="${x.id}">Rimuovi</span>` : '')
+          + (x.id === u?.id ? '<span class="mini">tu</span>' : ''))).join('') : '<div class="empty">Nessuno trovato.</div>';
+      };
+      draw();
+      root.querySelector('#uq').oninput = draw;
+      list.onclick = async (e) => {
+        if (e.target.closest('a')) return;
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          const x = userOf(+del.dataset.del);
+          if (!confirm(`Rimuovere ${x.name}? Le sue prenotazioni future verranno cancellate.`)) return;
+          try { await post('delete_user', { id: x.id }); S.users = S.users.filter((y) => y.id !== x.id); S.lastSig = null; load(); draw(); toast('Utente rimosso'); } catch (er) { toast(er.message); }
+          return;
+        }
+        const r = e.target.closest('[data-uid]');
+        if (r && !u) confirmMe(userOf(+r.dataset.uid));
+      };
+      const l = root.querySelector('#uLogin'); if (l) l.onclick = () => openLogin();
+    });
+  }
 
   /* ---------- prenota ---------- */
   function freeStarts(day) {
@@ -199,14 +427,15 @@
   }
 
   function openBook(day = S.sel, start = null, end = null) {
+    const u = me();
+    if (!u) return openLogin('Per prenotare, prima dicci chi sei.');
     if (day < S.today || !isOpenDay(day) || !freeStarts(day).length) {
-      // cerca il primo giorno con qualcosa di libero
       for (let i = 0; i < S.cfg.max_days_ahead; i++) { const d = addDays(day < S.today ? S.today : day, i); if (freeStarts(d).length) { day = d; break; } }
     }
-    const f = { day, start, end, hasKey: S.prefs.hasKey !== false };
+    const f = { day, start, end, needKey: !!S.prefs.needKey };
     openSheet(`
       <h3>Prenota l'aula</h3>
-      <p class="sub">La prenotazione è visibile subito a tutti.</p>
+      <p class="sub">Prenoti come <b style="color:var(--ink)">${esc(u.name)}${u.has_key ? ' 🔑' : ''}</b>. La vedono subito tutti.</p>
       <div class="err" id="bErr"></div>
       <div class="field"><label for="bDay">Giorno</label>
         <input class="input" type="date" id="bDay" min="${S.today}" max="${addDays(S.today, S.cfg.max_days_ahead)}"></div>
@@ -214,16 +443,15 @@
         <div><label class="label" for="bStart">Dalle</label><select class="input" id="bStart"></select></div>
         <div><label class="label" for="bEnd">Alle</label><select class="input" id="bEnd"></select></div></div>
         <div class="chips" id="bChips"></div></div>
-      <div class="field"><label for="bName">Nome e cognome</label>
-        <input class="input" id="bName" autocomplete="name" autocapitalize="words" placeholder="Es. Maria Rossi" value="${esc(S.prefs.name || '')}"></div>
-      <div class="field"><span class="label">Chiavi</span><div class="choice">
-        <button type="button" class="opt" data-key="1"><span class="ic">🔑</span><div><b>Ho le chiavi</b><span>Apro da solo/a</span></div></button>
-        <button type="button" class="opt" data-key="0"><span class="ic">🙋</span><div><b>Mi serve qualcuno che apra</b><span>Avvisiamo tutti quelli che hanno le chiavi</span></div></button>
-      </div></div>
+      ${u.has_key ? '' : `<div class="field"><span class="label">Chi apre?</span><div class="choice">
+        <button type="button" class="opt" data-key="0"><span class="ic">🚪</span><div><b>Trovo già aperto / ci penso io</b><span>Non serve avvisare nessuno</span></div></button>
+        <button type="button" class="opt" data-key="1"><span class="ic">🙋</span><div><b>Mi serve qualcuno che apra</b><span>Avvisiamo tutti quelli che hanno le chiavi</span></div></button>
+      </div></div>`}
       <div class="field"><label for="bNote">Nota <span style="font-weight:400">(facoltativa)</span></label>
         <input class="input" id="bNote" maxlength="200" placeholder="Es. studio di gruppo, riunione…"></div>
       <button class="btn" id="bGo">Prenota</button>`, (root) => {
       const dayEl = root.querySelector('#bDay'), sEl = root.querySelector('#bStart'), eEl = root.querySelector('#bEnd');
+      const showErr = errBox(root, '#bErr');
       const fill = () => {
         dayEl.value = f.day;
         const starts = freeStarts(f.day);
@@ -241,52 +469,42 @@
         eEl.innerHTML = opts;
         root.querySelector('#bChips').innerHTML = [30, 60, 90, 120, 180].map((d) =>
           `<button type="button" class="chip${f.end - f.start === d ? ' on' : ''}" data-d="${d}" ${f.start + d > lim ? 'disabled' : ''}>${dur(d)}</button>`).join('');
-        root.querySelectorAll('.opt').forEach((o) => o.classList.toggle('on', (o.dataset.key === '1') === f.hasKey));
+        root.querySelectorAll('.opt').forEach((o) => o.classList.toggle('on', (o.dataset.key === '1') === f.needKey));
         root.querySelector('#bGo').textContent = `Prenota ${relDay(f.day)} ${hm(f.start)}–${hm(f.end)}`;
       };
-      const showErr = (t) => { const e = root.querySelector('#bErr'); e.textContent = t; e.classList.toggle('show', !!t); };
-      f.refill = fill; fill();
+      fill();
       dayEl.onchange = () => { if (dayEl.value) { f.day = dayEl.value; f.start = f.end = null; fill(); } };
       sEl.onchange = () => { f.start = +sEl.value; f.end = null; fill(); };
       eEl.onchange = () => { f.end = +eEl.value; fill(); };
       root.querySelector('#bChips').onclick = (e) => { const b = e.target.closest('.chip'); if (b && !b.disabled) { f.end = f.start + +b.dataset.d; fill(); } };
-      root.querySelectorAll('.opt').forEach((o) => o.onclick = () => { f.hasKey = o.dataset.key === '1'; fill(); });
+      root.querySelectorAll('.opt').forEach((o) => o.onclick = () => { f.needKey = o.dataset.key === '1'; fill(); });
       root.querySelector('#bGo').onclick = async () => {
-        const name = root.querySelector('#bName').value.trim().replace(/\s+/g, ' ');
-        if (name.length < 3 || !name.includes(' ')) { showErr('Scrivi nome e cognome, così tutti sanno chi c\'è.'); root.querySelector('#bName').focus(); return; }
         const btn = root.querySelector('#bGo'); btn.disabled = true; btn.textContent = 'Prenoto…';
+        const note = root.querySelector('#bNote').value.trim();
         try {
-          const r = await api('create', {}, { day: f.day, start: f.start, end: f.end, name, needs_key: !f.hasKey, note: root.querySelector('#bNote').value.trim() });
-          S.mine[r.id] = r.token; saveMine();
-          S.prefs.name = name; S.prefs.hasKey = f.hasKey; savePrefs();
-          if (/\b(gatt[oaie]|miao|cat)\b/i.test(name + ' ' + (root.querySelector('#bNote').value || ''))) setTimeout(cat, 600);
+          const r = await post('create', { day: f.day, start: f.start, end: f.end, needs_key: f.needKey && !u.has_key, note });
+          if (!u.has_key) { S.prefs.needKey = f.needKey; store.set('prefs', S.prefs); }
+          if (/\b(gatt[oaie]|miao|cat)\b/i.test(note)) setTimeout(cat, 600);
           S.sel = f.day; S.lastSig = null; await load();
-          showDone({ id: r.id, day: f.day, start: f.start, end: f.end, name, needs_key: !f.hasKey }, r.notified || []);
+          showDone({ id: r.id, day: f.day, start: f.start, end: f.end, name: u.name, needs_key: f.needKey && !u.has_key }, r.notified);
         } catch (e) {
           showErr(e.status === 409 ? `Troppo tardi: ${e.message}. Ho aggiornato gli orari liberi.` : e.message);
-          if (e.status === 409) { S.lastSig = null; await load(); f.start = f.end = null; fill(); }
-          btn.disabled = false; if (e.status !== 409) fill();
+          if (e.status === 409) { S.lastSig = null; await load(); f.start = f.end = null; }
+          btn.disabled = false; fill();
         }
       };
     });
-  }
-
-  async function getKeyholders() {
-    if (S.keyholders) return S.keyholders;
-    try { S.keyholders = (await api('keyholders_public')).keyholders; } catch { S.keyholders = []; }
-    return S.keyholders;
   }
 
   function waText(b) {
     return `Ciao! Sono ${b.name}, ho prenotato l'auletta WePhysics ${relDay(b.day)} (${longDay(b.day)}) dalle ${hm(b.start)} alle ${hm(b.end)} ma non ho le chiavi. Qualcuno può aprirmi? 🔑\n${location.origin + location.pathname}#b${b.id}`;
   }
 
-  async function showDone(b, notified) {
+  function showDone(b, notified) {
     let keyPart = '';
     if (b.needs_key) {
-      const kh = (await getKeyholders()).filter((k) => k.phone);
-      const how = notified.length ? `Ho avvisato chi ha le chiavi (${notified.join(' e ')}).` : 'Avvisa chi ha le chiavi con un messaggio.';
-      keyPart = `<p class="hint" style="text-align:center">${how} Quando qualcuno conferma, lo vedi qui sulla prenotazione.</p>
+      const kh = S.users.filter((k) => k.has_key && k.phone);
+      keyPart = `<p class="hint" style="text-align:center">${notified ? 'Ho avvisato su Telegram chi ha le chiavi.' : 'Avvisa chi ha le chiavi con un messaggio.'} Quando qualcuno conferma, lo vedi sulla prenotazione.</p>
         <div class="wa-list">${kh.map((k) => `<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/${k.phone}?text=${encodeURIComponent(waText(b))}">Scrivi a ${esc(k.name)} su WhatsApp</a>`).join('')}
         <a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waText(b))}">Manda sul gruppo WhatsApp</a></div>`;
     }
@@ -317,29 +535,31 @@
   function openDetail(id) {
     const b = S.bookings.find((x) => String(x.id) === String(id));
     if (!b) { toast('Prenotazione non trovata (forse è stata cancellata)'); return; }
-    const mine = isMine(b), hasPin = !!S.prefs.pin;
-    let keyRow = '';
+    const u = me(), mine = isMine(b), boss = !!u?.has_key, booker = userOf(b.user_id);
+    let keyRow;
     if (b.needs_key) keyRow = b.claimed_by
       ? `<div><span class="ic">🔑</span><p style="margin:0"><b>Apre ${esc(b.claimed_by)}</b><span>Confermato</span></p></div>`
       : `<div><span class="ic">🙋</span><p style="margin:0"><b>Serve qualcuno che apra</b><span>Ancora nessuno ha confermato</span></p></div>`;
-    else keyRow = `<div><span class="ic">🔑</span><p style="margin:0"><b>Ha le chiavi</b><span>Apre da solo/a</span></p></div>`;
+    else keyRow = booker?.has_key ? `<div><span class="ic">🔑</span><p style="margin:0"><b>Ha la chiave</b><span>Apre da solo/a</span></p></div>` : '';
     openSheet(`
-      <h3>${esc(b.name)}${mine ? ' · tu' : ''}</h3>
-      <p class="sub">${longDay(b.day)}</p>
+      <h3>${esc(b.name)}${keyIcon(b.user_id)}${mine ? ' · tu' : ''}</h3>
+      <p class="sub">${booker ? '@' + esc(booker.username) + ' · ' : ''}${longDay(b.day)}</p>
       <div class="kv">
         <div><span class="ic">🕘</span><p style="margin:0"><b>${hm(b.start)}–${hm(b.end)}</b><span>${dur(b.end - b.start)}</span></p></div>
         ${keyRow}
         ${b.note ? `<div><span class="ic">📝</span><p style="margin:0"><b>Nota</b><span>${esc(b.note)}</span></p></div>` : ''}
       </div>
-      ${b.needs_key && !b.claimed_by && !mine && !isPast(b.day, b.end) ? '<button class="btn" id="dClaim">Ho le chiavi: apro io</button>' : ''}
-      ${b.needs_key && b.claimed_by && hasPin ? '<button class="btn ghost" id="dUnclaim">Non posso più aprire</button>' : ''}
+      ${b.needs_key && !b.claimed_by && boss && !isPast(b.day, b.end) ? '<button class="btn" id="dClaim">Ho la chiave: apro io</button>' : ''}
+      ${b.needs_key && b.claimed_by && boss ? '<button class="btn ghost" id="dUnclaim">Non può più aprire</button>' : ''}
+      ${b.needs_key && !b.claimed_by && !boss && !u ? '<p class="hint center">Hai la chiave? Accedi per dire "apro io".</p>' : ''}
       ${mine && b.needs_key && !b.claimed_by ? '<button class="btn ghost" id="dRemind">Avvisa di nuovo su WhatsApp</button>' : ''}
       <button class="btn ghost" id="dShare">Condividi</button>
       ${mine ? '<button class="btn danger" id="dCancel">Cancella prenotazione</button>' : ''}
-      ${!mine && hasPin ? '<button class="btn danger" id="dAdminCancel">Cancella (area chiavi)</button>' : ''}`, (root) => {
+      ${!mine && boss ? '<button class="btn danger" id="dCancel">Cancella (hai la chiave)</button>' : ''}`, (root) => {
       const on = (sel, fn) => { const el = root.querySelector(sel); if (el) el.onclick = fn; };
-      on('#dClaim', () => openClaim(b));
-      on('#dUnclaim', async () => { try { await api('unclaim', {}, { id: b.id, pin: S.prefs.pin }); toast('Fatto, gli altri lo vedono subito'); refreshThen(() => openDetail(b.id)); } catch (e) { toast(e.message); } });
+      const again = async (msg) => { toast(msg); S.lastSig = null; await load(); openDetail(b.id); };
+      on('#dClaim', async () => { try { await post('claim', { id: b.id }); again('Grazie! Ora tutti vedono che apri tu'); } catch (e) { toast(e.message); } });
+      on('#dUnclaim', async () => { try { await post('unclaim', { id: b.id }); again('Fatto, torna "serve chi apre"'); } catch (e) { toast(e.message); } });
       on('#dRemind', () => window.open(`https://wa.me/?text=${encodeURIComponent(waText(b))}`, '_blank'));
       on('#dShare', async () => {
         const text = `${b.name} · auletta WePhysics ${longDay(b.day)}, ${hm(b.start)}–${hm(b.end)}`;
@@ -347,76 +567,34 @@
         if (navigator.share) { try { await navigator.share({ title: 'WeBook', text, url }); } catch {} }
         else { try { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Link copiato'); } catch { prompt('Copia il link', url); } }
       });
-      const cancel = async (body) => {
-        if (!confirm('Vuoi davvero cancellare questa prenotazione?')) return;
-        try { await api('cancel', {}, body); delete S.mine[b.id]; saveMine(); closeSheet(); toast('Prenotazione cancellata'); S.lastSig = null; load(); }
+      on('#dCancel', async () => {
+        if (!confirm(mine ? 'Vuoi davvero cancellare la tua prenotazione?' : `Cancellare la prenotazione di ${b.name}?`)) return;
+        try { await post('cancel', { id: b.id }); closeSheet(); toast('Prenotazione cancellata'); S.lastSig = null; load(); }
         catch (e) { toast(e.message); }
-      };
-      on('#dCancel', () => cancel({ id: b.id, token: S.mine[b.id] }));
-      on('#dAdminCancel', () => cancel({ id: b.id, pin: S.prefs.pin }));
-    });
-  }
-  async function refreshThen(fn) { S.lastSig = null; await load(); fn(); }
-
-  async function openClaim(b) {
-    const kh = await getKeyholders();
-    const sel = S.prefs.khName || '';
-    openSheet(`
-      <h3>Apro io 🔑</h3>
-      <p class="sub">${esc(b.name)} · ${relDay(b.day)} alle ${hm(b.start)}</p>
-      <div class="err" id="cErr"></div>
-      <div class="field"><label for="cName">Chi sei?</label>
-        ${kh.length ? `<select class="input" id="cName">${kh.map((k) => `<option${k.name === sel ? ' selected' : ''}>${esc(k.name)}</option>`).join('')}</select>`
-                    : `<input class="input" id="cName" placeholder="Nome e cognome" value="${esc(sel)}">`}</div>
-      <div class="field"><label for="cPin">PIN di chi ha le chiavi</label>
-        <input class="input" id="cPin" type="password" inputmode="numeric" autocomplete="off" value="${esc(S.prefs.pin || '')}">
-        <p class="hint">Lo chiedi una volta sola, poi resta salvato su questo telefono.</p></div>
-      <button class="btn" id="cGo">Confermo, apro io</button>
-      <button class="btn ghost" id="cBack">Indietro</button>`, (root) => {
-      root.querySelector('#cBack').onclick = () => openDetail(b.id);
-      root.querySelector('#cGo').onclick = async () => {
-        const name = root.querySelector('#cName').value.trim(), pin = root.querySelector('#cPin').value.trim();
-        const err = root.querySelector('#cErr');
-        try {
-          await api('claim', {}, { id: b.id, keyholder: name, pin });
-          S.prefs.khName = name; S.prefs.pin = pin; savePrefs();
-          toast('Grazie! Ora tutti vedono che apri tu'); refreshThen(() => openDetail(b.id));
-        } catch (e) { err.textContent = e.message; err.classList.add('show'); }
-      };
+      });
     });
   }
 
-  /* ---------- le mie / info ---------- */
-  function openMine() {
-    const list = S.bookings.filter(isMine).sort((a, b) => a.day.localeCompare(b.day) || a.start - b.start);
-    openSheet(`<h3>Le mie prenotazioni</h3><p class="sub">Quelle fatte da questo dispositivo.</p>
-      <div class="list">${list.length ? list.map((b) => { const d = parseDay(b.day); return `
-        <button class="item" data-id="${b.id}"><span class="d"><span>${DOW[d.getDay()]}</span><b>${d.getDate()}</b></span>
-        <span class="m"><b>${hm(b.start)}–${hm(b.end)}</b><span class="hint" style="margin:0">${b.needs_key ? (b.claimed_by ? '🔑 apre ' + esc(b.claimed_by) : '🙋 in attesa di chi apre') : '🔑 hai le chiavi'}</span></span></button>`; }).join('')
-      : '<div class="empty">Nessuna prenotazione in arrivo.</div>'}</div>
-      <button class="btn" id="mNew" style="margin-top:16px">Nuova prenotazione</button>`, (root) => {
-      root.querySelectorAll('.item').forEach((i) => i.onclick = () => openDetail(i.dataset.id));
-      root.querySelector('#mNew').onclick = () => openBook();
-    });
-  }
   function openInfo() {
     const c = S.cfg;
     const days = c ? c.open_days.map((d) => DOW_LONG[d % 7]).join(', ') : '';
     openSheet(`<h3>Come funziona</h3><p class="sub">Niente più messaggi persi nel gruppo.</p>
       <div class="kv">
+        <div><span class="ic">👤</span><p style="margin:0"><b>Registrati una volta</b><span>Poi per entrare tocchi il tuo nome nella lista. Niente password.</span></p></div>
         <div><span class="ic">👀</span><p style="margin:0"><b>Guarda il calendario</b><span>Rosso = occupata, tocca un orario libero per prenotarlo. Si aggiorna da solo per tutti.</span></p></div>
         <div><span class="ic">⏱️</span><p style="margin:0"><b>Blocchi da mezz'ora</b><span>${c ? `Dalle ${hm(c.open)} alle ${hm(c.close)}, ${days}.` : ''} L'aula si prenota tutta intera.</span></p></div>
-        <div><span class="ic">🔑</span><p style="margin:0"><b>Non hai le chiavi?</b><span>Spunta "mi serve qualcuno che apra": avvisiamo chi le ha e vedi chi viene.</span></p></div>
-        <div><span class="ic">📱</span><p style="margin:0"><b>Mettila sul telefono</b><span>iPhone: Condividi → "Aggiungi alla schermata Home". Android: menu ⋮ → "Installa app".</span></p></div>
-        <div><span class="ic">✋</span><p style="margin:0"><b>Cambi idea?</b><span>Cancellala dalle tue prenotazioni, così l'aula torna libera.</span></p></div>
+        <div><span class="ic">🔑</span><p style="margin:0"><b>Non hai la chiave?</b><span>Scegli "mi serve qualcuno che apra": chi ha la chiave lo vede e risponde "apro io".</span></p></div>
+        <div><span class="ic">✋</span><p style="margin:0"><b>Cambi idea?</b><span>Cancella e prenota di nuovo. Chi ha la chiave può cancellare qualsiasi prenotazione.</span></p></div>
+        <div><span class="ic">📱</span><p style="margin:0"><b>Mettila sul telefono</b><span>iPhone: Condividi → "Aggiungi alla schermata Home". Android: menu ⋮ → "Aggiungi a schermata Home".</span></p></div>
       </div><button class="btn" id="iOk">Ho capito</button>`, (root) => root.querySelector('#iOk').onclick = closeSheet);
   }
 
   function handleHash() {
-    const m = location.hash.match(/^#b(\d+)$/);
-    if (m) { const b = S.bookings.find((x) => String(x.id) === m[1]); if (b) S.sel = b.day, render(); openDetail(m[1]); }
+    const h = location.hash;
+    if (h === '#utenti') return openUsers();
+    const m = h.match(/^#b(\d+)$/);
+    if (m) { const b = S.bookings.find((x) => String(x.id) === m[1]); if (b) { S.sel = b.day; render(); } openDetail(m[1]); }
   }
-
 
   /* ---------- easter egg: tocca 5 volte "WeBook" e arriva il gatto ---------- */
   let catTaps = 0, catTimer, catBusy = false;
@@ -434,7 +612,8 @@
     </g></svg>`;
   function cat() {
     if (catBusy) return; catBusy = true;
-    const el = document.createElement('div'); el.className = 'cat'; el.innerHTML = '<div class="cat-say">Sono il gatto di Mongelli, saluti!</div>' + CAT_SVG;
+    const el = document.createElement('div'); el.className = 'cat';
+    el.innerHTML = '<div class="cat-say">Sono il gatto di Mongelli, saluti!</div>' + CAT_SVG;
     document.body.appendChild(el); document.body.classList.add('cat-on');
     const paws = setInterval(() => {
       const r = el.getBoundingClientRect(); if (r.left < 0 || r.left > innerWidth) return;
@@ -463,8 +642,11 @@
     const sl = e.target.closest('.slot.free'); if (sl) openBook(S.sel, +sl.dataset.start);
   });
   $('#fab').onclick = () => S.cfg && openBook();
-  $('#btnMine').onclick = () => S.cfg && openMine();
-  $('#btnInfo').onclick = openInfo;
+  $('#btnMe').onclick = () => S.cfg && (me() ? openProfile() : openLogin());
+  $('#btnUsers').onclick = () => S.cfg && openUsers();
+  $('#linkInfo').onclick = (e) => { e.preventDefault(); openInfo(); };
+  $('#gateGo').onclick = enterRoom;
+  $('#gatePw').onkeydown = (e) => { if (e.key === 'Enter') enterRoom(); };
   $('#scrim').onclick = closeSheet;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheetOpen) closeSheet(); });
   window.addEventListener('scroll', () => $('#top').classList.toggle('scrolled', scrollY > 4), { passive: true });
@@ -473,7 +655,7 @@
   window.addEventListener('online', load);
 
   load();
-  setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+  setInterval(() => { if (!document.hidden && S.room) load(); }, POLL_MS);
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

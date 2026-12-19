@@ -12,7 +12,10 @@ return [
   'db_user' => $env('MYSQLUSER', 'webook'),
   'db_pass' => $env('MYSQLPASSWORD', ''),
 
-  // --- PIN per area chiavi e "apro io" ---
+  // --- Password per entrare nella WeRoom (obbligatoria, la metti su Railway) ---
+  'site_password' => $env('SITE_PASSWORD', ''),
+
+  // --- PIN che serve per registrarsi come "ho la chiave" ---
   'admin_pin' => $env('ADMIN_PIN', '2468'),
 
   // --- Da dove può essere chiamata l'API ('*' va bene) ---
@@ -34,8 +37,4 @@ return [
   // --- Avvisi Telegram a chi ha le chiavi ---
   'telegram_bot_token' => $env('TELEGRAM_BOT_TOKEN'),
   'telegram_chat_ids'  => array_filter(array_map('trim', explode(',', $env('TELEGRAM_CHAT_IDS')))),
-
-  // --- Email (su Railway mail() non è disponibile: usa Telegram) ---
-  'mail_enabled' => $env('MAIL_ENABLED', '0') === '1',
-  'mail_from'    => $env('MAIL_FROM', 'webook@example.com'),
 ];
