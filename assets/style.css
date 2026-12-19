@@ -262,3 +262,27 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .bk .tag { align-self: flex-start; margin-top: 4px; }
 .bk:focus { outline: none; }
 .bk:focus-visible, .slot:focus-visible, .day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- easter egg: il gatto 🐈 ---------- */
+.cat {
+  position: fixed; z-index: 70; bottom: calc(6px + env(safe-area-inset-bottom)); left: -140px;
+  width: 120px; height: 90px; pointer-events: none; color: var(--ink);
+  animation: cat-walk 7s linear forwards;
+}
+.cat svg { width: 100%; height: 100%; overflow: visible; }
+.cat .leg { transform-box: fill-box; transform-origin: top center; animation: cat-leg .35s ease-in-out infinite alternate; }
+.cat .leg.b { animation-delay: -.35s; }
+.cat .tail { transform-box: fill-box; transform-origin: 0% 100%; animation: cat-tail .9s ease-in-out infinite alternate; }
+.cat .body { animation: cat-bob .35s ease-in-out infinite alternate; }
+.cat .bubble { opacity: 0; animation: cat-say 7s linear forwards; }
+@keyframes cat-walk { 0% { left: -140px; } 42%, 58% { left: calc(50% - 60px); } 100% { left: calc(100% + 20px); } }
+@keyframes cat-leg { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
+@keyframes cat-tail { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+@keyframes cat-bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }
+@keyframes cat-say { 0%, 40% { opacity: 0; } 44%, 58% { opacity: 1; } 62%, 100% { opacity: 0; } }
+.paw { position: fixed; z-index: 69; font-size: 16px; opacity: .5; pointer-events: none; animation: paw-fade 2.5s forwards; }
+@keyframes paw-fade { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cat { animation-duration: 3s; } .cat .leg, .cat .tail, .cat .body { animation: none; } }
+.fab { transition: opacity .3s, transform .3s; }
+body.cat-on .fab { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(20px); }
+@media (min-width: 700px) { body.cat-on .fab { transform: translateY(20px); } }

@@ -259,6 +259,7 @@
           const r = await api('create', {}, { day: f.day, start: f.start, end: f.end, name, needs_key: !f.hasKey, note: root.querySelector('#bNote').value.trim() });
           S.mine[r.id] = r.token; saveMine();
           S.prefs.name = name; S.prefs.hasKey = f.hasKey; savePrefs();
+          if (/\b(gatt[oaie]|miao|cat)\b/i.test(name + ' ' + (root.querySelector('#bNote').value || ''))) setTimeout(cat, 600);
           S.sel = f.day; S.lastSig = null; await load();
           showDone({ id: r.id, day: f.day, start: f.start, end: f.end, name, needs_key: !f.hasKey }, r.notified || []);
         } catch (e) {
@@ -415,6 +416,42 @@
     const m = location.hash.match(/^#b(\d+)$/);
     if (m) { const b = S.bookings.find((x) => String(x.id) === m[1]); if (b) S.sel = b.day, render(); openDetail(m[1]); }
   }
+
+
+  /* ---------- easter egg: tocca 5 volte "WeBook" e arriva il gatto ---------- */
+  let catTaps = 0, catTimer, catBusy = false;
+  const CAT_SVG = `<svg viewBox="0 0 120 90" fill="currentColor" aria-hidden="true">
+    <g class="bubble"><rect x="58" y="0" width="54" height="24" rx="12" fill="var(--accent)"/><path d="M70 22l-6 8 12-8z" fill="var(--accent)"/>
+      <text x="85" y="16.5" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent-ink)" font-family="inherit">Miao!</text></g>
+    <path class="tail" d="M22 54c-10-2-16-10-15-20 1-6 6-8 8-5s-2 5-2 8c0 6 5 10 11 11z"/>
+    <rect class="leg" x="28" y="66" width="6" height="20" rx="3"/><rect class="leg b" x="36" y="66" width="6" height="20" rx="3"/>
+    <rect class="leg b" x="66" y="66" width="6" height="20" rx="3"/><rect class="leg" x="74" y="66" width="6" height="20" rx="3"/>
+    <g class="body">
+      <ellipse cx="54" cy="60" rx="34" ry="14"/>
+      <circle cx="88" cy="46" r="15"/>
+      <path d="M77 38l1-16 10 11zM99 38l-1-16-10 11z"/>
+      <ellipse cx="85" cy="44" rx="2.2" ry="3" fill="var(--bg)"/><ellipse cx="94" cy="44" rx="2.2" ry="3" fill="var(--bg)"/>
+      <path d="M89.5 50l-2 2h4z" fill="#f29bb4"/>
+      <path d="M100 50l11-2M100 53l11 1M77 50l-10-2M77 53l-10 1" stroke="currentColor" stroke-width="1" stroke-linecap="round" opacity=".6"/>
+    </g></svg>`;
+  function cat() {
+    if (catBusy) return; catBusy = true;
+    const el = document.createElement('div'); el.className = 'cat'; el.innerHTML = CAT_SVG;
+    document.body.appendChild(el); document.body.classList.add('cat-on');
+    const paws = setInterval(() => {
+      const r = el.getBoundingClientRect(); if (r.left < 0 || r.left > innerWidth) return;
+      const p = document.createElement('span'); p.className = 'paw'; p.textContent = '🐾';
+      p.style.left = (r.left + 30) + 'px'; p.style.bottom = 'calc(4px + env(safe-area-inset-bottom))';
+      document.body.appendChild(p); setTimeout(() => p.remove(), 2600);
+    }, 500);
+    setTimeout(() => { clearInterval(paws); el.remove(); catBusy = false; document.body.classList.remove('cat-on'); }, 7100);
+    if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+  }
+  document.querySelector('.brand').addEventListener('click', (e) => {
+    e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' });
+    clearTimeout(catTimer); catTimer = setTimeout(() => (catTaps = 0), 1500);
+    if (++catTaps >= 5) { catTaps = 0; cat(); }
+  });
 
   /* ---------- toast ---------- */
   let tt;
