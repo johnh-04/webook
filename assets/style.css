@@ -263,31 +263,31 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .bk:focus { outline: none; }
 .bk:focus-visible, .slot:focus-visible, .day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- easter egg: il gatto 🐈 ---------- */
+/* ---------- easter egg: il gatto di WePhysics che saltella ---------- */
+:root { --cat: #11295e; }
+@media (prefers-color-scheme: dark) { :root { --cat: #dfe5f5; } }
 .cat {
-  position: fixed; z-index: 70; bottom: calc(6px + env(safe-area-inset-bottom)); left: -140px;
-  width: 120px; height: 90px; pointer-events: none; color: var(--ink);
+  position: fixed; z-index: 70; bottom: calc(10px + env(safe-area-inset-bottom)); left: -100px;
+  width: 66px; height: 110px; pointer-events: none;
   animation: cat-walk 7s linear forwards;
 }
-.cat svg { width: 100%; height: 100%; overflow: visible; }
-.cat .leg { transform-box: fill-box; transform-origin: top center; animation: cat-leg .35s ease-in-out infinite alternate; }
-.cat .leg.b { animation-delay: -.35s; }
-.cat .tail { transform-box: fill-box; transform-origin: 0% 100%; animation: cat-tail .9s ease-in-out infinite alternate; }
-.cat .body { animation: cat-bob .35s ease-in-out infinite alternate; }
+.cat-hop { width: 100%; height: 100%; animation: cat-hop .45s ease-in-out infinite alternate; }
+.cat-img {
+  width: 100%; height: 100%; background: var(--cat);
+  -webkit-mask: url(../img/cat.png) center / contain no-repeat; mask: url(../img/cat.png) center / contain no-repeat;
+}
+@keyframes cat-walk { 0% { left: -100px; } 42%, 58% { left: calc(50% - 33px); } 100% { left: calc(100% + 20px); } }
+@keyframes cat-hop { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-14px) rotate(2deg); } }
+@keyframes cat-say { 0%, 40% { opacity: 0; } 44%, 58% { opacity: 1; } 62%, 100% { opacity: 0; } }
 .cat-say {
-  position: absolute; bottom: 74px; left: 82px; transform: translateX(-50%); white-space: nowrap;
+  position: absolute; bottom: 122px; left: 33px; transform: translateX(-50%); white-space: nowrap;
   background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 14px;
   padding: 8px 14px; border-radius: 16px; opacity: 0; animation: cat-say 7s linear forwards;
 }
 .cat-say::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
-@keyframes cat-walk { 0% { left: -140px; } 42%, 58% { left: calc(50% - 60px); } 100% { left: calc(100% + 20px); } }
-@keyframes cat-leg { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
-@keyframes cat-tail { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
-@keyframes cat-bob { from { transform: translateY(0); } to { transform: translateY(-2px); } }
-@keyframes cat-say { 0%, 40% { opacity: 0; } 44%, 58% { opacity: 1; } 62%, 100% { opacity: 0; } }
 .paw { position: fixed; z-index: 69; font-size: 16px; opacity: .5; pointer-events: none; animation: paw-fade 2.5s forwards; }
 @keyframes paw-fade { to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .cat { animation-duration: 3s; } .cat .leg, .cat .tail, .cat .body { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cat { animation-duration: 3s; } .cat-hop { animation: none; } }
 .fab { transition: opacity .3s, transform .3s; }
 body.cat-on .fab { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(20px); }
 @media (min-width: 700px) { body.cat-on .fab { transform: translateY(20px); } }
