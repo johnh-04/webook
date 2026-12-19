@@ -34,7 +34,4 @@ return [
   'max_minutes'    => 0,                // durata massima (0 = nessun limite)
   'timezone'       => 'Europe/Rome',
 
-  // --- Avvisi Telegram a chi ha le chiavi ---
-  'telegram_bot_token' => $env('TELEGRAM_BOT_TOKEN'),
-  'telegram_chat_ids'  => array_filter(array_map('trim', explode(',', $env('TELEGRAM_CHAT_IDS')))),
 ];

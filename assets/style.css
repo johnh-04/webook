@@ -263,31 +263,53 @@ select.input { background-image: linear-gradient(45deg, transparent 50%, var(--m
 .bk:focus { outline: none; }
 .bk:focus-visible, .slot:focus-visible, .day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* ---------- easter egg: il gatto di WePhysics che saltella ---------- */
+/* ---------- easter egg: il gatto di WePhysics che cammina, si siede e saluta ---------- */
 :root { --cat: #11295e; }
 @media (prefers-color-scheme: dark) { :root { --cat: #dfe5f5; } }
-.cat {
-  position: fixed; z-index: 70; bottom: calc(10px + env(safe-area-inset-bottom)); left: -100px;
-  width: 66px; height: 110px; pointer-events: none;
-  animation: cat-walk 7s linear forwards;
-}
-.cat-hop { width: 100%; height: 100%; animation: cat-hop .45s ease-in-out infinite alternate; }
+.cat { position: fixed; z-index: 70; bottom: calc(8px + env(safe-area-inset-bottom)); left: -140px; width: 120px; height: 104px; pointer-events: none; }
+.cat-walk, .cat-sit { position: absolute; bottom: 0; transition: opacity .25s, transform .25s; }
+.cat-walk { left: 0; width: 120px; height: 83px; }
+.cat-sit { left: 32px; width: 62px; height: 104px; opacity: 0; transform: scale(.9); transform-origin: bottom center; }
+.cat.sitting .cat-walk { opacity: 0; }
+.cat.sitting .cat-sit { opacity: 1; transform: none; }
 .cat-img {
   width: 100%; height: 100%; background: var(--cat);
   -webkit-mask: url(../img/cat.png) center / contain no-repeat; mask: url(../img/cat.png) center / contain no-repeat;
 }
-@keyframes cat-walk { 0% { left: -100px; } 42%, 58% { left: calc(50% - 33px); } 100% { left: calc(100% + 20px); } }
-@keyframes cat-hop { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-14px) rotate(2deg); } }
-@keyframes cat-say { 0%, 40% { opacity: 0; } 44%, 58% { opacity: 1; } 62%, 100% { opacity: 0; } }
 .cat-say {
-  position: absolute; bottom: 122px; left: 33px; transform: translateX(-50%); white-space: nowrap;
+  position: absolute; bottom: 116px; left: 63px; transform: translateX(-50%) translateY(6px); white-space: nowrap;
   background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 14px;
-  padding: 8px 14px; border-radius: 16px; opacity: 0; animation: cat-say 7s linear forwards;
+  padding: 8px 14px; border-radius: 16px; opacity: 0; transition: opacity .25s, transform .25s;
 }
+.cat.sitting .cat-say { opacity: 1; transform: translateX(-50%); transition-delay: .2s; }
 .cat-say::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 2px; }
+.wcat { width: 100%; height: 100%; overflow: visible; fill: currentColor; color: var(--cat); }
+.wcat .leg, .wcat .low, .wcat .tail, .wcat .headg, .wcat .bodyg { transform-box: view-box; }
+.wcat .leg.hind.near { transform-origin: 73px 62px; } .wcat .leg.hind.far { transform-origin: 68px 62px; }
+.wcat .leg.fore.near { transform-origin: 146px 62px; } .wcat .leg.fore.far { transform-origin: 139.5px 62px; }
+.wcat .leg.hind.near .low { transform-origin: 71px 94px; } .wcat .leg.hind.far .low { transform-origin: 66.5px 92px; }
+.wcat .leg.fore.near .low { transform-origin: 146px 94px; } .wcat .leg.fore.far .low { transform-origin: 139.5px 92px; }
+.wcat .leg.far { opacity: .62; }
+.wcat .tail { transform-origin: 62px 58px; }
+.wcat .headg { transform-origin: 145px 60px; }
+.cat.walking .wcat .leg { animation: cat-hip .8s linear infinite; }
+.cat.walking .wcat .leg .low { animation: cat-knee .8s linear infinite; }
+.cat.walking .wcat .leg.hind .low { animation-name: cat-hock; }
+.cat.walking .wcat .leg.hind.near, .cat.walking .wcat .leg.hind.near .low { animation-delay: 0s; }
+.cat.walking .wcat .leg.fore.near, .cat.walking .wcat .leg.fore.near .low { animation-delay: -.2s; }
+.cat.walking .wcat .leg.hind.far,  .cat.walking .wcat .leg.hind.far .low  { animation-delay: -.4s; }
+.cat.walking .wcat .leg.fore.far,  .cat.walking .wcat .leg.fore.far .low  { animation-delay: -.6s; }
+.cat.walking .wcat .bodyg { animation: cat-bob .4s ease-in-out infinite; }
+.cat.walking .wcat .tail { animation: cat-tail 1.6s ease-in-out infinite; }
+@keyframes cat-hip { 0% { transform: rotate(-22deg); } 60% { transform: rotate(20deg); } 100% { transform: rotate(-22deg); } }
+@keyframes cat-knee { 0%, 60% { transform: rotate(0); } 78% { transform: rotate(48deg); } 100% { transform: rotate(0); } }
+@keyframes cat-hock { 0%, 60% { transform: rotate(0); } 78% { transform: rotate(-38deg); } 100% { transform: rotate(0); } }
+@keyframes cat-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+@keyframes cat-tail { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(8deg); } }
+
 .paw { position: fixed; z-index: 69; font-size: 16px; opacity: .5; pointer-events: none; animation: paw-fade 2.5s forwards; }
 @keyframes paw-fade { to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .cat { animation-duration: 3s; } .cat-hop { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cat.walking .wcat * { animation: none !important; } }
 .fab { transition: opacity .3s, transform .3s; }
 body.cat-on .fab { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(20px); }
 @media (min-width: 700px) { body.cat-on .fab { transform: translateY(20px); } }
@@ -320,3 +342,16 @@ body.gated .fab { display: none; }
 .mini.wa { background: #25d366; color: #fff; }
 .mini.del { background: var(--busy-soft); color: var(--busy); cursor: pointer; }
 .item .mini + .mini { margin-left: -4px; }
+
+/* ---------- mostra / nascondi password ---------- */
+.pw { position: relative; }
+.pw .input { padding-right: 52px; }
+.gate-box .pw .input { padding-left: 52px; }
+.eye {
+  position: absolute; right: 4px; top: 4px; width: 42px; height: 42px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--muted); display: grid; place-items: center;
+}
+.eye:active { background: var(--line); }
+.eye svg { width: 22px; height: 22px; }
+.gate-box .pw { margin-bottom: 12px; }
+.gate-box .pw .input { margin-bottom: 0; }

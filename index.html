@@ -61,7 +61,10 @@
     <img src="img/icon-192.png?v=4" alt="" width="84" height="84">
     <h1><span class="we">We</span>Book</h1>
     <p>Entra nella <b>WeRoom</b></p>
-    <input class="input" id="gatePw" type="password" placeholder="Password" autocomplete="current-password">
+    <div class="pw">
+      <input class="input" id="gatePw" type="password" placeholder="Password" autocomplete="current-password" autocapitalize="none" spellcheck="false">
+      <button type="button" class="eye" aria-label="Mostra password"></button>
+    </div>
     <div class="err" id="gateErr"></div>
     <button class="btn" id="gateGo">Entra</button>
     <p class="hint">La password la trovi nel gruppo di WePhysics.</p>

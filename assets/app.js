@@ -105,6 +105,22 @@
     return from;
   }
 
+  /* ---------- occhio: mostra / nascondi password ---------- */
+  const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>';
+  function addEyes(root) {
+    root.querySelectorAll('input[type=password]').forEach((inp) => {
+      let wrap = inp.parentElement;
+      if (!wrap.classList.contains('pw')) { wrap = document.createElement('div'); wrap.className = 'pw'; inp.before(wrap); wrap.appendChild(inp); }
+      let btn = wrap.querySelector('.eye');
+      if (!btn) { btn = document.createElement('button'); btn.type = 'button'; btn.className = 'eye'; wrap.appendChild(btn); }
+      const draw = () => { const shown = inp.type === 'text'; btn.innerHTML = shown ? EYE_OFF : EYE; btn.setAttribute('aria-label', shown ? 'Nascondi password' : 'Mostra password'); };
+      btn.onclick = () => { inp.type = inp.type === 'password' ? 'text' : 'password'; draw(); inp.focus(); };
+      draw();
+    });
+  }
+  addEyes(document.getElementById('gate'));
+
   /* ---------- password della WeRoom ---------- */
   function showGate() {
     const g = $('#gate'); if (!g.hidden) return;
@@ -118,7 +134,7 @@
     try {
       const r = await api('enter', {}, { password: pw });
       S.room = r.key; store.set('room', r.key);
-      $('#gate').hidden = true; document.body.classList.remove('gated'); $('#gatePw').value = '';
+      $('#gate').hidden = true; document.body.classList.remove('gated'); $('#gatePw').value = ''; $('#gatePw').type = 'password'; addEyes($('#gate'));
       await load();
       if (!me()) openLogin('Benvenuto nella WeRoom! Ora dicci chi sei.');
     } catch (e) { err.textContent = e.message; err.classList.add('show'); $('#gatePw').select(); }
@@ -218,6 +234,7 @@
     $('#sheetBody').innerHTML = html;
     $('#scrim').classList.add('open'); $('#sheet').classList.add('open'); S.sheetOpen = true;
     $('#sheet').scrollTop = 0;
+    addEyes($('#sheetBody'));
     if (onMount) onMount($('#sheetBody'));
   }
   function closeSheet() {
@@ -339,14 +356,11 @@
         : '<div class="empty">Nessuna prenotazione in arrivo.</div>'}</div>
       <button class="btn" id="pNew">Nuova prenotazione</button>
       <button class="btn ghost" id="pKey">${u.has_key ? 'Chiave e numero WhatsApp' : 'Ho anche io la chiave'}</button>
-      ${u.has_key ? '<button class="btn ghost" id="pTest">Prova avviso Telegram</button>' : ''}
       <button class="btn ghost" id="pOut">Esci da questo dispositivo</button>
       <button class="btn danger" id="pDel">Elimina il mio account</button>`, (root) => {
       root.querySelector('#pList').onclick = (e) => { const i = e.target.closest('[data-id]'); if (i) openDetail(i.dataset.id); };
       root.querySelector('#pNew').onclick = () => openBook();
       root.querySelector('#pKey').onclick = openKeyEdit;
-      const t = root.querySelector('#pTest');
-      if (t) t.onclick = async () => { try { const r = await post('test_notify'); toast(r.sent ? 'Messaggio inviato su Telegram' : 'Telegram non è ancora configurato'); } catch (e) { toast(e.message); } };
       root.querySelector('#pOut').onclick = () => { setMe(null); closeSheet(); toast('Sei uscito'); };
       root.querySelector('#pDel').onclick = async () => {
         if (!confirm('Eliminare il tuo account? Le tue prenotazioni future verranno cancellate.')) return;
@@ -445,7 +459,7 @@
         <div class="chips" id="bChips"></div></div>
       ${u.has_key ? '' : `<div class="field"><span class="label">Chi apre?</span><div class="choice">
         <button type="button" class="opt" data-key="0"><span class="ic">🚪</span><div><b>Trovo già aperto / ci penso io</b><span>Non serve avvisare nessuno</span></div></button>
-        <button type="button" class="opt" data-key="1"><span class="ic">🙋</span><div><b>Mi serve qualcuno che apra</b><span>Avvisiamo tutti quelli che hanno le chiavi</span></div></button>
+        <button type="button" class="opt" data-key="1"><span class="ic">🙋</span><div><b>Mi serve qualcuno che apra</b><span>Dopo la prenotazione li avvisi su WhatsApp con un tocco</span></div></button>
       </div></div>`}
       <div class="field"><label for="bNote">Nota <span style="font-weight:400">(facoltativa)</span></label>
         <input class="input" id="bNote" maxlength="200" placeholder="Es. studio di gruppo, riunione…"></div>
@@ -486,7 +500,7 @@
           if (!u.has_key) { S.prefs.needKey = f.needKey; store.set('prefs', S.prefs); }
           if (/\b(gatt[oaie]|miao|cat)\b/i.test(note)) setTimeout(cat, 600);
           S.sel = f.day; S.lastSig = null; await load();
-          showDone({ id: r.id, day: f.day, start: f.start, end: f.end, name: u.name, needs_key: f.needKey && !u.has_key }, r.notified);
+          showDone({ id: r.id, day: f.day, start: f.start, end: f.end, name: u.name, needs_key: f.needKey && !u.has_key });
         } catch (e) {
           showErr(e.status === 409 ? `Troppo tardi: ${e.message}. Ho aggiornato gli orari liberi.` : e.message);
           if (e.status === 409) { S.lastSig = null; await load(); f.start = f.end = null; }
@@ -500,11 +514,11 @@
     return `Ciao! Sono ${b.name}, ho prenotato l'auletta WePhysics ${relDay(b.day)} (${longDay(b.day)}) dalle ${hm(b.start)} alle ${hm(b.end)} ma non ho le chiavi. Qualcuno può aprirmi? 🔑\n${location.origin + location.pathname}#b${b.id}`;
   }
 
-  function showDone(b, notified) {
+  function showDone(b) {
     let keyPart = '';
     if (b.needs_key) {
       const kh = S.users.filter((k) => k.has_key && k.phone);
-      keyPart = `<p class="hint" style="text-align:center">${notified ? 'Ho avvisato su Telegram chi ha le chiavi.' : 'Avvisa chi ha le chiavi con un messaggio.'} Quando qualcuno conferma, lo vedi sulla prenotazione.</p>
+      keyPart = `<p class="hint" style="text-align:center">Ora avvisa chi ha le chiavi su WhatsApp: il messaggio è già scritto. Quando qualcuno conferma, lo vedi sulla prenotazione.</p>
         <div class="wa-list">${kh.map((k) => `<a class="btn wa sm" target="_blank" rel="noopener" href="https://wa.me/${k.phone}?text=${encodeURIComponent(waText(b))}">Scrivi a ${esc(k.name)} su WhatsApp</a>`).join('')}
         <a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(waText(b))}">Manda sul gruppo WhatsApp</a></div>`;
     }
@@ -598,20 +612,50 @@
 
   /* ---------- easter egg: tocca 5 volte "WeBook" e arriva il gatto ---------- */
   let catTaps = 0, catTimer, catBusy = false;
-  const CAT_HTML = '<div class="cat-hop"><div class="cat-img"></div></div>';
+  const CAT_HTML = `<div class="cat-walk">
+    <svg class="wcat" viewBox="0 -6 200 138" aria-hidden="true">
+      <g class="tail"><path d="M62 58 C48 57 39 49 39 38 C39 27 46 21 51 17 C56 13 54 6 48 7 C42 8 43 15 49 16" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/></g>
+      <g class="leg far hind"><path class="up" d="M60 58 L76 58 L71 93 L63 93 Z"/><g class="low"><path d="M63 91 L70 91 L69 121 L64 121 Z"/><ellipse cx="67.5" cy="122.5" rx="5.8" ry="3.6"/></g></g>
+      <g class="leg far fore"><path class="up" d="M133 58 L146 58 L143 93 L136 93 Z"/><g class="low"><path d="M136 91 L143 91 L142 121 L137 121 Z"/><ellipse cx="141" cy="122.5" rx="5.8" ry="3.6"/></g></g>
+      <g class="bodyg">
+        <path d="M58 64 C54 50 66 42 84 44 C104 46 122 43 136 44 C150 45 156 54 154 64 C152 74 140 77 124 75 C104 73 86 78 72 76 C62 74 59 70 58 64 Z"/>
+        <ellipse cx="72" cy="61" rx="17" ry="15"/>
+        <ellipse cx="143" cy="60" rx="12" ry="13.5"/>
+        <g class="headg">
+          <path d="M135 54 C139 43 146 33 154 27 L169 35 C163 43 157 55 151 66 Z"/>
+          <circle cx="161" cy="26" r="11.5"/>
+          <path d="M168 22 C175 23 179 27 178 30.5 C175 33.5 170 34 165 32.5 Z"/>
+          <path d="M151 22 L150.5 3 L161 15 Z"/>
+          <path d="M159.5 16 L168 1 L171.5 19 Z"/>
+        </g>
+      </g>
+      <g class="leg near hind"><path class="up" d="M64 58 L82 58 L76 95 L67 95 Z"/><g class="low"><path d="M67 93 L75 93 L74 121 L68 121 Z"/><ellipse cx="72" cy="122.5" rx="6.2" ry="3.8"/></g></g>
+      <g class="leg near fore"><path class="up" d="M139 58 L153 58 L150 95 L142 95 Z"/><g class="low"><path d="M142 93 L150 93 L149 121 L143 121 Z"/><ellipse cx="147.5" cy="122.5" rx="6.2" ry="3.8"/></g></g>
+    </svg></div><div class="cat-sit"><div class="cat-img"></div></div>`;
   function cat() {
     if (catBusy) return; catBusy = true;
-    const el = document.createElement('div'); el.className = 'cat';
+    const el = document.createElement('div'); el.className = 'cat walking';
     el.innerHTML = '<div class="cat-say">Sono il gatto di Mongelli, saluti!</div>' + CAT_HTML;
     document.body.appendChild(el); document.body.classList.add('cat-on');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const walk = (from, to) => el.animate([{ left: from }, { left: to }], { duration: reduce ? 1200 : 3200, easing: 'linear', fill: 'forwards' }).finished;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const paws = setInterval(() => {
-      const r = el.getBoundingClientRect(); if (r.left < 0 || r.left > innerWidth) return;
+      if (!el.classList.contains('walking')) return;
+      const r = el.getBoundingClientRect(); if (r.right < 0 || r.left > innerWidth) return;
       const p = document.createElement('span'); p.className = 'paw'; p.textContent = '🐾';
-      p.style.left = (r.left + 20) + 'px'; p.style.bottom = 'calc(4px + env(safe-area-inset-bottom))';
+      p.style.left = (r.left + 40) + 'px'; p.style.bottom = 'calc(4px + env(safe-area-inset-bottom))';
       document.body.appendChild(p); setTimeout(() => p.remove(), 2600);
-    }, 500);
-    setTimeout(() => { clearInterval(paws); el.remove(); catBusy = false; document.body.classList.remove('cat-on'); }, 7100);
+    }, 450);
     if (navigator.vibrate) navigator.vibrate([30, 60, 30]);
+    (async () => {
+      await walk('-140px', 'calc(50% - 60px)');
+      el.classList.remove('walking'); el.classList.add('sitting');      // si siede come nel logo
+      await wait(2600);
+      el.classList.remove('sitting'); await wait(250); el.classList.add('walking');
+      await walk('calc(50% - 60px)', 'calc(100% + 30px)');
+      clearInterval(paws); el.remove(); catBusy = false; document.body.classList.remove('cat-on');
+    })();
   }
   document.querySelector('.brand').addEventListener('click', (e) => {
     e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' });

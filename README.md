@@ -1,5 +1,5 @@
 # WeBook 📅
-Prenotazione dell'auletta **WePhysics** (Dipartimento di Fisica, UniBa): calendario in tempo reale, blocchi da 30 minuti, utenti senza password, avviso a chi ha le chiavi.
+Prenotazione dell'auletta **WePhysics** (Dipartimento di Fisica, UniBa): calendario in tempo reale, blocchi da 30 minuti, utenti senza password, avviso su WhatsApp a chi ha le chiavi.
 
 HTML · CSS · JavaScript (niente librerie) · PHP · MySQL
 
@@ -30,8 +30,6 @@ MYSQLHOST / MYSQLPORT / MYSQLDATABASE / MYSQLUSER / MYSQLPASSWORD   → dal serv
 SITE_PASSWORD        password della WeRoom (obbligatoria)
 ADMIN_PIN            PIN per registrarsi come "ho la chiave"
 APP_URL              https://webook.gpmartello.com/
-TELEGRAM_BOT_TOKEN   facoltativo
-TELEGRAM_CHAT_IDS    facoltativo, id del gruppo (più id separati da virgola)
 ```
 Le password stanno solo su Railway, mai nella repo (che è pubblica).
 

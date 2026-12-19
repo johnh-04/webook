@@ -15,7 +15,6 @@
  * POST cancel     {user_id, id}                      → propria, o chi ha la chiave
  * POST claim      {user_id, id}                      → "apro io" (solo chi ha la chiave)
  * POST unclaim    {user_id, id}
- * POST test_notify{user_id}                          → prova Telegram (chi ha la chiave)
  */
 
 $CFG = require __DIR__ . '/config.php';
@@ -89,20 +88,6 @@ function public_booking($b) {
   return ['id' => (int)$b['id'], 'day' => $b['day'], 'start' => (int)$b['start_min'], 'end' => (int)$b['end_min'],
           'user_id' => (int)$b['user_id'], 'name' => $b['name'], 'needs_key' => (bool)$b['needs_key'],
           'claimed_by' => $b['claimed_by'], 'claimed_by_id' => $b['claimed_by_id'] ? (int)$b['claimed_by_id'] : null, 'note' => $b['note']];
-}
-
-/* ---------- avvisi Telegram al gruppo di chi ha le chiavi ---------- */
-function notify_keyholders($text) {
-  global $CFG; $sent = false;
-  if (empty($CFG['telegram_bot_token'])) return false;
-  foreach ($CFG['telegram_chat_ids'] as $chat) {
-    $ch = curl_init("https://api.telegram.org/bot{$CFG['telegram_bot_token']}/sendMessage");
-    curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5,
-      CURLOPT_POSTFIELDS => ['chat_id' => $chat, 'text' => $text, 'disable_web_page_preview' => 'true']]);
-    if (curl_exec($ch)) $sent = true;
-    curl_close($ch);
-  }
-  return $sent;
 }
 
 /* ---------- router ---------- */
@@ -187,12 +172,7 @@ case 'create':
   $pdo->query("SELECT RELEASE_LOCK('webook_booking')");
   if ($c) fail("Occupata da {$c['name']} (" . hm($c['start_min']) . '–' . hm($c['end_min']) . ')', 409);
 
-  $notified = false;
-  if ($needsKey) {
-    $notified = notify_keyholders("🔑 WeBook — serve aprire l'aula\n\n{$u['full_name']} ha prenotato " . day_it($day) . ', ' . hm($start) . '–' . hm($end)
-      . " e non ha le chiavi.\n" . ($note ? "Nota: $note\n" : '') . "\nChi può aprire? Segnalo qui: {$CFG['app_url']}#b$id");
-  }
-  out(['ok' => true, 'id' => $id, 'notified' => $notified]);
+  out(['ok' => true, 'id' => $id]);
 
 case 'cancel':
   $u = me(); $id = (int)(input()['id'] ?? 0);
@@ -200,10 +180,6 @@ case 'cancel':
   if (!$b = $st->fetch()) fail('Prenotazione non trovata', 404);
   if ((int)$b['user_id'] !== (int)$u['id'] && !$u['has_key']) fail('Puoi cancellare solo le tue prenotazioni', 403);
   db()->prepare('DELETE FROM bookings WHERE id = ?')->execute([$id]);
-  if ($b['needs_key'] && $b['day'] >= $today) {
-    notify_keyholders("❎ WeBook — annullata\n\n{$b['name']} " . day_it($b['day']) . ', ' . hm($b['start_min']) . '–' . hm($b['end_min'])
-      . ($b['user_id'] != $u['id'] ? " (cancellata da {$u['full_name']})" : '') . ". Non serve più aprire.");
-  }
   out(['ok' => true]);
 
 case 'claim':
@@ -215,10 +191,6 @@ case 'unclaim':
   me_with_key();
   db()->prepare('UPDATE bookings SET claimed_by = NULL, claimed_by_id = NULL WHERE id = ?')->execute([(int)(input()['id'] ?? 0)]);
   out(['ok' => true]);
-
-case 'test_notify':
-  me_with_key();
-  out(['ok' => true, 'sent' => notify_keyholders("✅ WeBook — messaggio di prova.\nSe lo leggi, gli avvisi per l'apertura dell'aula funzionano.")]);
 
 default:
   fail('Azione sconosciuta', 404);
