@@ -372,3 +372,5 @@ body.gated .fab { display: none; }
 .hrow .tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
 .hrow.gone .ht, .hrow.gone .hm b { text-decoration: line-through; opacity: .55; }
 .tag.no { background: var(--busy-soft); color: var(--busy); }
+.hrow .htot { flex: none; align-self: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.sheet h3.hsplit { font-size: 18px; margin: 26px 0 0; }

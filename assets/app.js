@@ -415,8 +415,17 @@
     openSheet('<h3>Storico</h3><p class="sub">Carico…</p>');
     let d;
     try { d = await post('history'); } catch (e) { openSheet(`<h3>Storico</h3><p class="sub">${esc(e.message)}</p><button class="btn ghost" id="hBack">Indietro</button>`, (r) => r.querySelector('#hBack').onclick = openProfile); return; }
-    const all = d.bookings, done = all.filter((b) => !b.cancelled_at);
-    const hours = done.reduce((t, b) => t + b.end - b.start, 0);
+    const all = d.bookings;
+    // "usata" = non cancellata e già iniziata; per quella in corso conta il tempo fino ad adesso
+    const done = all.filter((b) => !b.cancelled_at && (b.day < d.today || (b.day === d.today && b.start <= d.now)));
+    const used = (b) => (b.day === d.today ? Math.min(b.end, d.now) : b.end) - b.start;
+    const hours = done.reduce((t, b) => t + used(b), 0);
+    const people = {};
+    for (const b of done) {
+      const p = people[b.user_id] ??= { id: b.user_id, name: b.name, n: 0, min: 0, days: new Set() };
+      p.n++; p.min += used(b); p.days.add(b.day);
+    }
+    const who = Object.values(people).sort((a, b) => b.min - a.min || a.name.localeCompare(b.name));
     const dayName = (day) => day === d.today ? 'Oggi' : day === addDays(d.today, -1) ? 'Ieri' : longDay(day).replace(/^./, (c) => c.toUpperCase());
     const stamp = (dt) => { if (!dt) return ''; const [dd, tt] = dt.split(' '); const [, m, g] = dd.split('-'); return `${+g}/${+m} alle ${tt.slice(0, 5)}`; };
     const days = [...new Set(all.map((b) => b.day))];
@@ -432,7 +441,10 @@
     };
     openSheet(`<h3>Storico</h3>
       <p class="sub">Dal ${shortDay(d.from)} a oggi. Le prenotazioni più vecchie di 7 giorni si cancellano da sole.</p>
-      <div class="hstats"><div><b>${done.length}</b><span>prenotazioni</span></div><div><b>${hours ? dur(hours) : '0 h'}</b><span>di aula usata</span></div><div><b>${all.length - done.length}</b><span>cancellate</span></div></div>
+      <div class="hstats"><div><b>${done.length}</b><span>${done.length === 1 ? 'volta usata' : 'volte usata'}</span></div><div><b>${hours ? dur(hours) : '0 h'}</b><span>in totale</span></div><div><b>${who.length}</b><span>${who.length === 1 ? 'persona' : 'persone'}</span></div></div>
+      ${who.length ? `<div class="hday">Chi ha usato l'aula</div>${who.map((p) => `<div class="hrow"><span class="av${userOf(p.id)?.has_key ? ' key' : ''}">${esc(p.name.split(' ').map((w) => w[0]).slice(0, 2).join(''))}</span>
+        <div class="hm"><b>${esc(p.name)}${keyIcon(p.id)}</b><span>${p.n} ${p.n === 1 ? 'volta' : 'volte'} · ${[...p.days].sort().map(shortDay).join(', ')}</span></div><b class="htot">${dur(p.min)}</b></div>`).join('')}
+      <h3 class="hsplit">Giorno per giorno</h3>` : ''}
       ${days.length ? days.map((day) => `<div class="hday">${dayName(day)}</div>${all.filter((b) => b.day === day).map(row).join('')}`).join('') : '<div class="empty">Nessuna prenotazione negli ultimi 7 giorni.</div>'}
       <button class="btn ghost" id="hBack" style="margin-top:16px">Indietro</button>`, (root) => root.querySelector('#hBack').onclick = openProfile);
   }
