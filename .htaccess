@@ -1,1 +1,6 @@
 AddType application/manifest+json .webmanifest
+
+# L'app installata sul telefono controlla sempre se c'è una versione nuova
+<FilesMatch "\.(html|js|css|webmanifest)$">
+  Header set Cache-Control "no-cache"
+</FilesMatch>
