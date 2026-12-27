@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   claimed_by     VARCHAR(80)   NULL,                -- chi ha detto "apro io"
   claimed_by_id  INT UNSIGNED  NULL,
   note           VARCHAR(200)  NULL,
+  cancelled_at   DATETIME      NULL,               -- se cancellata: quando (resta nello storico)
+  cancelled_by   VARCHAR(80)   NULL,               -- e da chi
   created_at     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_day (day),
   INDEX idx_user (user_id)

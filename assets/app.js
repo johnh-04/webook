@@ -370,12 +370,14 @@
         <span class="m"><b>${hm(b.start)}–${hm(b.end)}</b><span class="hint" style="margin:0">${b.needs_key ? (b.claimed_by ? '🔑 apre ' + esc(b.claimed_by) : '🙋 in attesa di chi apre') : (u.has_key ? '🔑 apri tu' : '')}</span></span></button>`; }).join('')
         : '<div class="empty">Nessuna prenotazione in arrivo.</div>'}</div>
       <button class="btn" id="pNew">Nuova prenotazione</button>
+      ${u.has_key ? '<button class="btn ghost" id="pHist">Storico ultimi 7 giorni</button>' : ''}
       <button class="btn ghost" id="pKey">${u.has_key ? 'Chiave e numero WhatsApp' : 'Ho anche io la chiave'}</button>
       <button class="btn ghost" id="pOut">Esci da questo dispositivo</button>
       <button class="btn danger" id="pDel">Elimina il mio account</button>`, (root) => {
       root.querySelector('#pList').onclick = (e) => { const i = e.target.closest('[data-id]'); if (i) openDetail(i.dataset.id); };
       root.querySelector('#pNew').onclick = () => openBook();
       root.querySelector('#pKey').onclick = openKeyEdit;
+      const h = root.querySelector('#pHist'); if (h) h.onclick = openHistory;
       root.querySelector('#pOut').onclick = () => { setMe(null); closeSheet(); toast('Sei uscito'); };
       root.querySelector('#pDel').onclick = async () => {
         if (!confirm('Eliminare il tuo account? Le tue prenotazioni future verranno cancellate.')) return;
@@ -406,6 +408,33 @@
         } catch (e) { err(e.message); }
       };
     });
+  }
+
+  /* ---------- storico (solo chi ha la chiave) ---------- */
+  async function openHistory() {
+    openSheet('<h3>Storico</h3><p class="sub">Carico…</p>');
+    let d;
+    try { d = await post('history'); } catch (e) { openSheet(`<h3>Storico</h3><p class="sub">${esc(e.message)}</p><button class="btn ghost" id="hBack">Indietro</button>`, (r) => r.querySelector('#hBack').onclick = openProfile); return; }
+    const all = d.bookings, done = all.filter((b) => !b.cancelled_at);
+    const hours = done.reduce((t, b) => t + b.end - b.start, 0);
+    const dayName = (day) => day === d.today ? 'Oggi' : day === addDays(d.today, -1) ? 'Ieri' : longDay(day).replace(/^./, (c) => c.toUpperCase());
+    const stamp = (dt) => { if (!dt) return ''; const [dd, tt] = dt.split(' '); const [, m, g] = dd.split('-'); return `${+g}/${+m} alle ${tt.slice(0, 5)}`; };
+    const days = [...new Set(all.map((b) => b.day))];
+    const row = (b) => {
+      const st = [];
+      if (b.cancelled_at) st.push(`<span class="tag no">✕ cancellata da ${esc(b.cancelled_by || '?')}</span>`);
+      else if (b.day === d.today && b.start <= d.now && b.end > d.now) st.push('<span class="tag ok">in corso</span>');
+      else if (b.day === d.today && b.start > d.now) st.push('<span class="tag">in programma</span>');
+      if (!b.cancelled_at && b.needs_key) st.push(b.claimed_by ? `<span class="tag ok">🔑 aperta da ${esc(b.claimed_by)}</span>` : '<span class="tag">🙋 nessuno aveva confermato</span>');
+      return `<div class="hrow${b.cancelled_at ? ' gone' : ''}"><div class="ht">${hm(b.start)}<br><small>${hm(b.end)}</small></div>
+        <div class="hm"><b>${esc(b.name)}${keyIcon(b.user_id)}</b>${st.length ? `<div class="tags">${st.join('')}</div>` : ''}
+        ${b.note ? `<span>📝 ${esc(b.note)}</span>` : ''}<span>prenotata il ${stamp(b.created_at)}${b.cancelled_at ? ` · cancellata il ${stamp(b.cancelled_at)}` : ''}</span></div></div>`;
+    };
+    openSheet(`<h3>Storico</h3>
+      <p class="sub">Dal ${shortDay(d.from)} a oggi. Le prenotazioni più vecchie di 7 giorni si cancellano da sole.</p>
+      <div class="hstats"><div><b>${done.length}</b><span>prenotazioni</span></div><div><b>${hours ? dur(hours) : '0 h'}</b><span>di aula usata</span></div><div><b>${all.length - done.length}</b><span>cancellate</span></div></div>
+      ${days.length ? days.map((day) => `<div class="hday">${dayName(day)}</div>${all.filter((b) => b.day === day).map(row).join('')}`).join('') : '<div class="empty">Nessuna prenotazione negli ultimi 7 giorni.</div>'}
+      <button class="btn ghost" id="hBack" style="margin-top:16px">Indietro</button>`, (root) => root.querySelector('#hBack').onclick = openProfile);
   }
 
   /* ---------- lista utenti ---------- */

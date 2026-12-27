@@ -19,6 +19,7 @@
  * POST cancel     {user_id, id}                      → propria, o chi ha la chiave
  * POST claim      {user_id, id}                      → "apro io" (solo chi ha la chiave)
  * POST unclaim    {user_id, id}
+ * POST history    {user_id}                          → ultimi 7 giorni, cancellate comprese (solo chi ha la chiave)
  */
 
 $CFG = require __DIR__ . '/config.php';
@@ -42,11 +43,16 @@ function db() {
     $pdo = new PDO("mysql:host={$CFG['db_host']};port={$CFG['db_port']};dbname={$CFG['db_name']};charset=utf8mb4", $CFG['db_user'], $CFG['db_pass'], [
       PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ]);
+    $pdo->exec("SET time_zone = '" . date('P') . "'");   // NOW() e date di creazione in ora italiana
     // Primo avvio o versione vecchia (senza utenti): crea le tabelle da schema.sql
     if (!$pdo->query("SHOW TABLES LIKE 'users'")->fetch()) {
       $pdo->exec('DROP TABLE IF EXISTS bookings, keyholders');
       $sql = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/schema.sql'));
       foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) $pdo->exec($q);
+    }
+    // Aggiornamento: storico (le cancellate restano segnate invece di sparire)
+    if (!$pdo->query("SHOW COLUMNS FROM bookings LIKE 'cancelled_at'")->fetch()) {
+      $pdo->exec('ALTER TABLE bookings ADD cancelled_at DATETIME NULL AFTER note, ADD cancelled_by VARCHAR(80) NULL AFTER cancelled_at');
     }
   } catch (Exception $e) { fail('Database non raggiungibile', 500); }
   return $pdo;
@@ -101,6 +107,13 @@ function public_booking($b) {
           'claimed_by' => $b['claimed_by'], 'claimed_by_id' => $b['claimed_by_id'] ? (int)$b['claimed_by_id'] : null, 'note' => $b['note']];
 }
 
+/* ---------- storico: si tengono solo gli ultimi 7 giorni ---------- */
+const HISTORY_DAYS = 7;
+function purge_old() {
+  global $today;
+  db()->prepare('DELETE FROM bookings WHERE day < ?')->execute([date('Y-m-d', strtotime("$today -" . HISTORY_DAYS . ' days'))]);
+}
+
 /* ---------- router ---------- */
 $action = $_GET['action'] ?? '';
 $now = new DateTime(); $today = $now->format('Y-m-d');
@@ -121,9 +134,10 @@ case 'config':
        'today' => $today, 'now' => $nowMin]);
 
 case 'data':
+  purge_old();
   $from = $_GET['from'] ?? $today; $to = $_GET['to'] ?? $from;
   if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) fail('Date non valide');
-  $st = db()->prepare('SELECT * FROM bookings WHERE day BETWEEN ? AND ? ORDER BY day, start_min'); $st->execute([$from, $to]);
+  $st = db()->prepare('SELECT * FROM bookings WHERE day BETWEEN ? AND ? AND cancelled_at IS NULL ORDER BY day, start_min'); $st->execute([$from, $to]);
   $users = db()->query('SELECT * FROM users ORDER BY full_name')->fetchAll();
   out(['today' => $today, 'now' => $nowMin, 'bookings' => array_map('public_booking', $st->fetchAll()), 'users' => array_map('public_user', $users)]);
 
@@ -161,7 +175,8 @@ case 'update_me':
 case 'delete_user':
   $u = me(); $id = (int)(input()['id'] ?? 0);
   if ($id !== (int)$u['id'] && !$u['has_key']) fail('Puoi eliminare solo il tuo account', 403);
-  db()->prepare('DELETE FROM bookings WHERE user_id = ? AND day >= ?')->execute([$id, $today]);
+  db()->prepare('UPDATE bookings SET cancelled_at = NOW(), cancelled_by = ? WHERE user_id = ? AND day >= ? AND cancelled_at IS NULL')
+      ->execute([$u['full_name'] . ' (account eliminato)', $id, $today]);
   db()->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
   out(['ok' => true]);
 
@@ -181,7 +196,7 @@ case 'create':
 
   // Lock: due persone che prenotano nello stesso istante non possono sovrapporsi
   $pdo = db(); $pdo->query("SELECT GET_LOCK('webook_booking', 5)");
-  $st = $pdo->prepare('SELECT name, start_min, end_min FROM bookings WHERE day = ? AND start_min < ? AND end_min > ? LIMIT 1');
+  $st = $pdo->prepare('SELECT name, start_min, end_min FROM bookings WHERE day = ? AND start_min < ? AND end_min > ? AND cancelled_at IS NULL LIMIT 1');
   $st->execute([$day, $end, $start]); $c = $st->fetch();
   if (!$c) {
     $pdo->prepare('INSERT INTO bookings (day,start_min,end_min,user_id,name,needs_key,note) VALUES (?,?,?,?,?,?,?)')
@@ -195,10 +210,10 @@ case 'create':
 
 case 'cancel':
   $u = me(); $id = (int)(input()['id'] ?? 0);
-  $st = db()->prepare('SELECT * FROM bookings WHERE id = ?'); $st->execute([$id]);
+  $st = db()->prepare('SELECT * FROM bookings WHERE id = ? AND cancelled_at IS NULL'); $st->execute([$id]);
   if (!$b = $st->fetch()) fail('Prenotazione non trovata', 404);
   if ((int)$b['user_id'] !== (int)$u['id'] && !$u['has_key']) fail('Puoi cancellare solo le tue prenotazioni', 403);
-  db()->prepare('DELETE FROM bookings WHERE id = ?')->execute([$id]);
+  db()->prepare('UPDATE bookings SET cancelled_at = NOW(), cancelled_by = ? WHERE id = ?')->execute([$u['full_name'], $id]);
   out(['ok' => true]);
 
 case 'claim':
@@ -210,6 +225,15 @@ case 'unclaim':
   me_with_key();
   db()->prepare('UPDATE bookings SET claimed_by = NULL, claimed_by_id = NULL WHERE id = ?')->execute([(int)(input()['id'] ?? 0)]);
   out(['ok' => true]);
+
+case 'history':
+  me_with_key(); purge_old();
+  // giorni dell'ultima settimana + cancellazioni fatte nell'ultima settimana (anche di giorni futuri)
+  $from = date('Y-m-d', strtotime("$today -" . HISTORY_DAYS . ' days'));
+  $st = db()->prepare('SELECT * FROM bookings WHERE day BETWEEN ? AND ? OR (cancelled_at IS NOT NULL AND cancelled_at >= ?) ORDER BY day DESC, start_min DESC');
+  $st->execute([$from, $today, $from]);
+  out(['from' => date('Y-m-d', strtotime("$today -" . HISTORY_DAYS . ' days')), 'today' => $today, 'now' => $nowMin,
+       'bookings' => array_map(fn($b) => public_booking($b) + ['cancelled_at' => $b['cancelled_at'], 'cancelled_by' => $b['cancelled_by'], 'created_at' => $b['created_at']], $st->fetchAll())]);
 
 default:
   fail('Azione sconosciuta', 404);

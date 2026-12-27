@@ -22,6 +22,7 @@ qr/                   QR, cartello A5 da stampare, script per rigenerarli
 - **WeRoom**: per vedere qualsiasi cosa serve la password del gruppo (controllata dal server, non solo dalla pagina).
 - **Utenti senza password**: ci si registra una volta (nome e cognome sistemati in automatico, username unico) e si entra toccando il proprio nome.
 - **Chiave**: chi la dichiara alla registrazione deve inserire il PIN e il numero WhatsApp, e il PIN serve anche per entrare in un account con la chiave (controllato dal server). Chi ha la chiave può dire "apro io", cancellare qualsiasi prenotazione e rimuovere utenti.
+- **Storico**: chi ha la chiave vede dal profilo gli ultimi 7 giorni (chi ha prenotato, chi ha aperto, chi ha cancellato cosa). Le prenotazioni più vecchie di 7 giorni si cancellano da sole dal database.
 - **Prenotazioni**: solo da collegati, niente sovrapposizioni (lock MySQL), niente modifica: si cancella e si rifà.
 
 ## Variabili su Railway
